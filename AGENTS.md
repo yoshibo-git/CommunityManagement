@@ -153,6 +153,43 @@ Do not use shortcuts that violate documented requirements or security constraint
 - Do not execute destructive migrations or modify production data without explicit approval.
 - Do not add microservices, queues, event buses, or speculative infrastructure outside the approved architecture.
 
+### Bảo vệ dữ liệu và an toàn vận hành
+
+#### Database và migration
+
+- Không tự ý reset, drop, truncate, xóa hoặc ghi đè database hay dữ liệu hiện có. Không chạy seed, script dọn dẹp hoặc thao tác ghi lên database người dùng nếu chưa được cho phép rõ ràng.
+- Chỉ chạy test có thể ghi hoặc xóa dữ liệu trên môi trường test tách biệt đã xác nhận; không mặc định coi database đang cấu hình là database test.
+- Trước khi đề xuất hoặc chạy migration, đọc nội dung migration, xác định database đích và mô tả tác động dự kiến.
+- Không tự ý chạy migration có thao tác xóa hoặc biến đổi dữ liệu, bao gồm xóa bảng/cột, `DELETE`, `TRUNCATE`, hoặc chuyển đổi dữ liệu hiện có. Phải dừng và xin người dùng phê duyệt rõ ràng trước khi thực hiện.
+- Không để lệnh cài đặt, build, khởi động hoặc kiểm thử tự động chạy migration hay seed mà người dùng chưa phê duyệt.
+- Nếu chưa xác định được migration đã áp dụng hay trạng thái database, không suy đoán; báo rõ điều chưa xác minh.
+
+#### Docker, tệp riêng tư và session
+
+- Không tự ý xóa Docker volumes hoặc dữ liệu lưu trong volume.
+- Không tự ý xóa, thay thế hoặc ghi đè file uploads, private storage, face templates, Redis sessions, ticket/proof hoặc dữ liệu hoạt động.
+- Không chạy lệnh dọn dẹp, flush hoặc reset Redis khi chưa xác định phạm vi ảnh hưởng và được người dùng cho phép.
+- Khi một thao tác có thể xóa hoặc làm mất khả năng truy cập dữ liệu trên, dừng lại và hỏi người dùng trước.
+
+#### Secret và biến môi trường
+
+- Không đọc, in, sao chép hoặc đưa giá trị trong `.env` vào phản hồi, log hay đầu ra công cụ.
+- Khi cần khảo sát cấu hình, chỉ kiểm tra tên biến, dùng `.env.example`, hoặc che giá trị nhạy cảm trước khi xem/chia sẻ đầu ra.
+- Không đưa secret, credential hoặc token vào source code, Git, test output hay tài liệu.
+
+#### Phạm vi thay đổi và khảo sát trước khi sửa
+
+- Không tự ý thay đổi API contract, database schema, quyền, trạng thái hoặc business logic ngoài phạm vi yêu cầu đã được người dùng giao.
+- Trước khi sửa code, khảo sát tài liệu có thẩm quyền, luồng hiện tại, caller/consumer, cấu hình, test và các thành phần liên quan; kiểm tra trạng thái Git để tránh ghi đè thay đổi sẵn có.
+- Nếu tài liệu, code và database không thống nhất, ghi nhận khác biệt và hỏi người dùng khi cần quyết định nghiệp vụ hoặc dữ liệu. Không âm thầm chọn một cách hiểu.
+- Nếu thay đổi dự kiến có nguy cơ mất dữ liệu, ảnh hưởng dữ liệu hiện có hoặc làm đổi hành vi nghiệp vụ ngoài yêu cầu, dừng lại và xin người dùng xác nhận trước khi tiếp tục.
+
+#### Báo cáo sau thay đổi
+
+- Sau khi sửa, báo cáo các file đã thay đổi, lý do của từng nhóm thay đổi và tác động dự kiến đến chức năng, API hoặc dữ liệu.
+- Nêu rõ lệnh kiểm thử/kiểm tra đã chạy cùng kết quả; liệt kê kiểm tra chưa chạy và lý do.
+- Nêu các giới hạn hoặc rủi ro còn lại. Không khẳng định kiểm thử thành công nếu chưa thực sự chạy và xác nhận kết quả.
+
 # UI/UX Design
 
 - Follow `docs/ui-design.md` for all frontend interface design.

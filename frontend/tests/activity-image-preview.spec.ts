@@ -56,6 +56,8 @@ test('editor previews the chosen image and discarding the selection preserves th
   await expect(fileName).toHaveValue('anh-moi.png');
   await upload.getByRole('button', { name: 'Xem', exact: true }).click();
   const preview = page.getByRole('dialog', { name: 'Xem trước ảnh trong biểu mẫu' });
+  await expect(preview.getByRole('heading', { name: 'Hình ảnh minh họa' })).toBeVisible();
+  await expect(preview.locator('.activity-lightbox-header')).toHaveCSS('border-bottom-width', '1px');
   await expect(preview.getByRole('img')).toHaveAttribute('src', /^blob:/);
   await preview.getByRole('button', { name: 'Đóng' }).click();
   await upload.getByRole('button', { name: 'Gỡ ảnh' }).click();
@@ -77,6 +79,8 @@ test('detail opens and closes its own lightbox with the view button inside the r
   await expect(frame).toHaveCSS('border-radius', '12px');
   await view.click();
   const lightbox = page.getByRole('dialog', { name: 'Ảnh minh họa hoạt động' });
+  await expect(lightbox.getByRole('heading', { name: 'Hình ảnh minh họa' })).toBeVisible();
+  await expect(lightbox.locator('.activity-lightbox-header')).toHaveCSS('border-bottom-width', '1px');
   await expect(lightbox.getByRole('img')).toBeVisible();
   await expect(lightbox.getByRole('img')).toHaveCSS('object-fit', 'contain');
   await lightbox.getByRole('button', { name: 'Đóng' }).click();

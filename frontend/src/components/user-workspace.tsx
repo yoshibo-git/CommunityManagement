@@ -3,7 +3,7 @@
 import { ChangePasswordForm } from './change-password-form';
 import { PersonalProfile } from './personal-profile';
 import Link from 'next/link';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Icon } from './icon';
 import { ServiceNotice } from './service-notice';
@@ -11,7 +11,8 @@ import { ActivityBackLink } from './activity-back-link';
 import { AdminAccounts } from './admin-accounts';
 import { SelectField } from './select-field';
 import { ActivityMedia } from './activity-media';
-import { readAssignments } from '@/lib/activity-draft';
+import { ActivityStatusLabel } from './activity-status-label';
+import { assignmentKey, readAssignments } from '@/lib/activity-draft';
 import { useToast } from './toast';
 import { activityStatusLabel, workspaceViews, type SystemActivity, type WorkspaceView, type WorkspaceData } from '@/lib/workspace';
 
@@ -26,21 +27,22 @@ const statusLabels: Record<string, string> = {
   pending: 'Chờ duyệt', approved: 'Đã duyệt', rejected: 'Từ chối',
 };
 
-function ActivityRemoval({ activity, actorId, cancel = false }: { activity: SystemActivity; actorId: number; cancel?: boolean }) {
+function ActivityRemoval({ activity, actorId, cancel = false, disabled = false }: {
+  activity: SystemActivity; actorId: number; cancel?: boolean; disabled?: boolean;
+}) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const dialogId = useId();
   const [pending, setPending] = useState(false);
   const router = useRouter();
   const toast = useToast();
   const action = cancel ? 'Hủy hoạt động' : 'Xóa bản nháp';
 
+  if (disabled) return <button type="button" className="button button-outline" disabled>{action}</button>;
+
   async function remove(reason: string) {
     if (pending) return;
     setPending(true);
     try {
-      if (!cancel && readAssignments(actorId, activity.id).length > 0) {
-        toast('error', 'Bản nháp còn nhiệm vụ đã lưu trên thiết bị này nên không thể xóa.');
-        return;
-      }
       const response = await fetch(`/api/backend/activities/${activity.id}${cancel ? '/cancel' : ''}`, {
         method: cancel ? 'POST' : 'DELETE', headers: { 'Content-Type': 'application/json' },
         ...(cancel && { body: JSON.stringify({ reason }) }),
@@ -49,6 +51,13 @@ function ActivityRemoval({ activity, actorId, cancel = false }: { activity: Syst
         const body = await response.json() as { message?: string };
         toast('error', body.message ?? (cancel ? 'Không thể hủy hoạt động.' : 'Không thể xóa bản nháp.'));
         return;
+      }
+      if (!cancel) {
+        try {
+          localStorage.removeItem(assignmentKey(actorId, activity.id));
+        } catch {
+          toast('warning', 'Đã xóa bản nháp nhưng không thể dọn phân công đã lưu trên thiết bị này.');
+        }
       }
       dialog.current?.close();
       toast('success', cancel ? 'Đã hủy hoạt động.' : 'Đã xóa bản nháp.');
@@ -63,10 +72,10 @@ function ActivityRemoval({ activity, actorId, cancel = false }: { activity: Syst
 
   return <>
     <button type="button" className="button button-outline activity-danger" onClick={() => dialog.current?.showModal()}>{action}</button>
-    <dialog ref={dialog} className="surface face-guide" aria-labelledby="delete-draft-title" aria-describedby="delete-draft-description"
+    <dialog ref={dialog} className="surface face-guide" aria-labelledby={`${dialogId}-title`} aria-describedby={`${dialogId}-description`}
       onCancel={(event) => { if (pending) event.preventDefault(); }}>
-      <h2 id="delete-draft-title">{cancel ? 'Xác nhận hủy hoạt động' : 'Xác nhận xóa bản nháp'}</h2>
-      <p id="delete-draft-description">{cancel ? 'Hoạt động sẽ ngừng tiếp nhận đăng ký.' : 'Bản nháp sẽ bị xóa.'} Bạn muốn tiếp tục với “{activity.name}”?</p>
+      <h2 id={`${dialogId}-title`}>{cancel ? 'Xác nhận hủy hoạt động' : 'Xác nhận xóa bản nháp'}</h2>
+      <p id={`${dialogId}-description`}>{cancel ? 'Hoạt động sẽ ngừng tiếp nhận đăng ký.' : 'Bản nháp và các phân công đã lưu trên thiết bị này sẽ bị xóa.'} Bạn muốn tiếp tục với “{activity.name}”?</p>
       <form onSubmit={(event) => {
         event.preventDefault();
         const reason = String(new FormData(event.currentTarget).get('reason') ?? '').trim();
@@ -157,7 +166,8 @@ function ActivityAssignments({ activity, actorId, editable, canComplete }: { act
     }
     void load();
   }, [actorId, activity.id, editable]);
-  const rows = [...(activity.assignments ?? []), ...local];
+  const rows = [...(activity.assignments ?? []), ...local]
+    .sort((first, second) => Number(second.type === 'leader') - Number(first.type === 'leader'));
   async function complete(id: number) {
     if (saving !== undefined) return;
     setSaving(id);
@@ -170,7 +180,7 @@ function ActivityAssignments({ activity, actorId, editable, canComplete }: { act
     finally { setSaving(undefined); }
   }
   return <section className="surface activity-detail">
-    <h2>Phân công</h2>
+    <div className="activity-detail-section-heading"><h2>Phân công</h2></div>
     {failed && <p role="alert">Không thể đọc phân công đã lưu trên thiết bị này.</p>}
     {rows.length > 0 ? <div className="activity-task-table" tabIndex={0} role="region" aria-label="Danh sách phân công">
       <table><thead><tr><th scope="col">Loại nhiệm vụ</th><th scope="col">Tên nhiệm vụ</th><th scope="col">Người phụ trách</th><th scope="col">Trạng thái</th></tr></thead>
@@ -201,10 +211,14 @@ export function UserWorkspace({ data, view, activityId }: {
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('all');
   const [page, setPage] = useState(1);
+  const [activityListPage, setActivityListPage] = useState({ view, page: 1 });
+  const activityPage = activityListPage.view === view ? activityListPage.page : 1;
   const [staffGroup, setStaffGroup] = useState('draft');
+  const [userGroup, setUserGroup] = useState<'all' | 'attendance'>('all');
   const [activityFilter, setActivityFilter] = useState('all');
-  const staffListRef = useRef<HTMLDivElement>(null);
+  const activityListRef = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
+  const toast = useToast();
   useEffect(() => { heading.current?.focus({ preventScroll: true }); }, [view, activityId, data.user.type]);
   const student = data.user.role === 'user' && data.user.type === 'student';
   const tasks = data.activities.flatMap((activity) => activity.tasks.map((task) => ({ ...task, activity: activity.name })));
@@ -212,24 +226,36 @@ export function UserWorkspace({ data, view, activityId }: {
   const earnedPoints = registrations.reduce((total, activity) => total + activity.awardedPoints, 0) + data.evidence.reduce((total, item) => total + item.points, 0);
   const href = (next: WorkspaceView, activity?: number) => `/system?view=${next}${activity ? `&activity=${activity}` : ''}`;
   const selected = (view === 'activities' || view === 'published') ? data.activities.find((activity) => activity.id === activityId) : undefined;
-  const canEdit = data.user.role === 'staff' && selected?.ownerId === data.user.id && selected.status === 'draft';
+  const canManageDraft = (activity: SystemActivity) =>
+    data.user.role === 'staff' && activity.ownerId === data.user.id && activity.status === 'draft';
+  const canEdit = !!selected && canManageDraft(selected);
   const day = 86400000;
   const offset = 7 * 3600000;
-  const canCancel = data.user.role === 'staff' && selected?.ownerId === data.user.id && selected.status === 'published' &&
-    !!selected.startAt && Date.parse(data.serverTime) < (Math.floor((Date.parse(selected.startAt) + offset) / day) - 1) * day - offset;
+  const canCancelActivity = (activity: SystemActivity) => data.user.role === 'staff' && activity.ownerId === data.user.id &&
+    activity.status === 'published' && !!activity.startAt &&
+    Date.parse(data.serverTime) < (Math.floor((Date.parse(activity.startAt) + offset) / day) - 1) * day - offset;
+  const canCancel = !!selected && canCancelActivity(selected);
   const activityViews: WorkspaceView[] = data.user.role === 'staff' ? ['activities', 'published', 'evidenceReview'] : data.user.role === 'user' ? ['activities', 'registrations', 'evidence'] : [];
+  const activityScroller = activityViews.includes(view);
   const upcoming = (activity: SystemActivity) => ['published', 'pending'].includes(activity.status) && !!activity.startAt && Date.parse(activity.startAt) > Date.parse(data.serverTime);
   const source = view === 'published' ? data.activities.filter((activity) => activity.status !== 'draft') : data.user.role === 'staff' ? data.activities.filter((activity) => staffGroup === 'draft' ? activity.status === 'draft' && activity.ownerId === data.user.id : upcoming(activity)) : data.activities;
   const showStatusFilter = data.user.role === 'staff' && (view === 'published' || staffGroup === 'upcoming');
   const staffList = data.user.role === 'staff';
+  const userActivityList = data.user.role === 'user' && view === 'activities';
+  const attendanceOnly = userActivityList && userGroup === 'attendance';
   const showSearch = !staffList || showStatusFilter;
   const visible = source.filter((activity) =>
     (!showSearch || activity.name.toLocaleLowerCase('vi').includes(search.toLocaleLowerCase('vi'))) &&
-    (!showStatusFilter || activityFilter === 'all' || activity.status === activityFilter) &&
-    (filter === 'all' || (filter === 'registered' ? !!activity.registrationStatus : !activity.registrationStatus)));
-  const pageItems = visible.slice(staffList ? 0 : (page - 1) * 10, page * 10);
+    (!(showStatusFilter || attendanceOnly) || activityFilter === 'all' || activity.status === activityFilter) &&
+    (attendanceOnly
+      ? activity.registrationStatus === 'registered' && (activity.status === 'progress' || activity.status === 'pending')
+      : filter === 'all' || (filter === 'registered' ? !!activity.registrationStatus : !activity.registrationStatus)));
+  if (attendanceOnly) {
+    visible.sort((first, second) => Number(second.status === 'progress') - Number(first.status === 'progress'));
+  }
+  const pageItems = visible.slice(activityScroller ? 0 : (page - 1) * 10, activityScroller ? activityPage * 10 : page * 10);
   useEffect(() => {
-    const list = staffListRef.current;
+    const list = activityListRef.current;
     if (!list) return;
     const items = Array.from(list.children).slice(0, 4);
     const resize = () => {
@@ -243,27 +269,44 @@ export function UserWorkspace({ data, view, activityId }: {
     observer.observe(list);
     items.forEach((item) => observer.observe(item));
     return () => observer.disconnect();
-  }, [activityFilter, pageItems.length, search, selected, staffGroup, view]);
+  }, [activityFilter, activityScroller, pageItems.length, search, selected, staffGroup, userGroup, view]);
+  useEffect(() => {
+    if (activityListRef.current) activityListRef.current.scrollTop = 0;
+  }, [view]);
+  function setActivityPage(nextPage: number | ((current: number) => number)) {
+    setActivityListPage((current) => ({
+      view,
+      page: typeof nextPage === 'function' ? nextPage(current.view === view ? current.page : 1) : nextPage,
+    }));
+  }
   function resetListPage() {
     setPage(1);
-    if (staffListRef.current) staffListRef.current.scrollTop = 0;
+    setActivityPage(1);
+    if (activityListRef.current) activityListRef.current.scrollTop = 0;
   }
   const locked = 'Chức năng chưa khả dụng.';
 
   function activityCard(activity: SystemActivity) {
-    const viewLink = <Link prefetch={false} className="button button-outline" href={href(view, activity.id)} aria-label={`Xem ${activity.name}`}>Xem</Link>;
     return <article className="surface activity-card" key={activity.id}>
       <ActivityMedia src={activity.imageUrl} />
-      <div className="activity-card-top">{(!staffList || activity.status !== 'draft') && <span className="status-label">{activityStatusLabel(activity.status)}</span>}{activity.registrationStatus && <span className="status-label">{statusLabels[activity.registrationStatus] ?? 'Chưa xác định'}</span>}{staffList && viewLink}</div>
+      <div className="activity-card-top"><ActivityStatusLabel status={activity.status} />{activity.registrationStatus && <span className="status-label">{statusLabels[activity.registrationStatus] ?? 'Chưa xác định'}</span>}</div>
       <h2>{activity.name}</h2>
       <dl className="activity-facts"><div><dt>Thời gian</dt><dd>{dateTime(activity.startAt)}</dd></div><div><dt>Địa điểm</dt><dd>{activity.location}</dd></div><div><dt>Số chỗ còn lại</dt><dd>{activity.capacity === null ? 'Không giới hạn' : Math.max(0, activity.capacity - activity.registrations)}</dd></div><div><dt>Điểm hoạt động</dt><dd>{activity.points}</dd></div></dl>
-      {!staffList && <div className="activity-card-actions">{student && <button className="button button-primary" disabled title={locked}>{activity.registrationStatus ? 'Hủy đăng ký' : 'Đăng ký'}</button>}{viewLink}</div>}
+      <div className={staffList ? 'activity-card-actions staff-card-actions' : 'activity-card-actions'}>
+        <Link prefetch={false} className="button button-outline" href={href(view, activity.id)} aria-label={`Xem chi tiết ${activity.name}`}>Xem chi tiết</Link>
+        {!staffList && <button type="button" className="button button-primary"
+          disabled={!student || activity.status !== 'published' || !!activity.registrationStatus}
+          onClick={() => toast('info', 'Hệ thống đang cập nhật')}>Đăng ký ngay</button>}
+        {staffList && <ActivityRemoval activity={activity} actorId={data.user.id} cancel={activity.status !== 'draft'}
+          disabled={!canManageDraft(activity) && !canCancelActivity(activity)} />}
+      </div>
     </article>;
   }
 
   return <div className="container system-workspace">
-        {data.user.role !== 'admin' && (view !== 'activities' || selected) && <ActivityBackLink published={data.user.role === 'staff' && !!selected && selected.status !== 'draft'} />}
+        {data.user.role !== 'admin' && view !== 'registrations' && view !== 'evidence' && (view !== 'activities' || selected) && <ActivityBackLink published={data.user.role === 'staff' && !!selected && selected.status !== 'draft'} />}
         <div className={selected ? 'workspace-heading activity-detail-heading' : 'workspace-heading'}><div><h1 ref={heading} tabIndex={-1}>{selected ? 'Chi tiết hoạt động' : activityViews.includes(view) ? workspaceViews.activities : workspaceViews[view]}</h1></div>
+          {selected && student && <button type="button" className="button button-primary activity-detail-registration" disabled title={locked}>{selected.registrationStatus ? 'Hủy đăng ký' : 'Đăng ký ngay'}</button>}
           {selected && (canEdit || canCancel) && <div className="activity-card-actions">
             {canEdit && <Link prefetch={false} className="button button-primary" href={`/system?view=activities&editor=${selected.id}`}>Chỉnh sửa hoạt động</Link>}
             {canEdit && <ActivityRemoval activity={selected} actorId={data.user.id} />}
@@ -280,32 +323,47 @@ export function UserWorkspace({ data, view, activityId }: {
         {view === 'accounts' && <AdminAccounts />}
 
         {(view === 'activities' || view === 'published') && !selected && <>
-          {showSearch && <form className={staffList ? 'workspace-toolbar staff-activity-filters' : 'workspace-toolbar'} onSubmit={(event) => event.preventDefault()}><div className="field"><label htmlFor="activity-search">{staffList ? 'Tìm kiếm' : 'Tìm theo tên hoạt động'}</label><input id="activity-search" type="search" value={search} onChange={(event) => { setSearch(event.target.value); resetListPage(); }} placeholder="Nhập tên hoạt động" /></div>{student && <div className="field"><label htmlFor="registration-filter">Trạng thái đăng ký</label><SelectField id="registration-filter" value={filter} onChange={(event) => { setFilter(event.target.value); setPage(1); }}><option value="all">Tất cả</option><option value="registered">Đã đăng ký</option><option value="available">Chưa đăng ký</option></SelectField></div>}
-          {showStatusFilter && <label className="field">Trạng thái hoạt động<SelectField value={activityFilter} onChange={(event) => { setActivityFilter(event.target.value); resetListPage(); }}>
-            <option value="all">Tất cả</option>{[...new Set(source.map((activity) => activity.status))].map((status) => <option key={status} value={status}>{activityStatusLabel(status)}</option>)}
+          {userActivityList && <div className="activity-group-toolbar">
+            <div className="evidence-tabs" role="group" aria-label="Nhóm hoạt động">
+              <button type="button" className="button button-outline" aria-pressed={userGroup === 'all'} onClick={() => { setUserGroup('all'); resetListPage(); }}>Tất cả</button>
+              <button type="button" className="button button-outline" aria-pressed={attendanceOnly} onClick={() => { setUserGroup('attendance'); resetListPage(); }}>Điểm danh</button>
+            </div>
+          </div>}
+          {showSearch && <form className={staffList ? 'workspace-toolbar staff-activity-filters' : 'workspace-toolbar'} onSubmit={(event) => event.preventDefault()}><div className="field"><label htmlFor="activity-search">{staffList ? 'Tìm kiếm' : 'Tìm kiếm'}</label><input id="activity-search" type="search" value={search} onChange={(event) => { setSearch(event.target.value); resetListPage(); }} placeholder="Nhập tên hoạt động" /></div>{student && !attendanceOnly && <div className="field"><label htmlFor="registration-filter">Trạng thái đăng ký</label><SelectField id="registration-filter" value={filter} onChange={(event) => { setFilter(event.target.value); resetListPage(); }}><option value="all">Tất cả</option><option value="registered">Đã đăng ký</option><option value="available">Chưa đăng ký</option></SelectField></div>}
+          {(showStatusFilter || attendanceOnly) && <label className="field">Trạng thái hoạt động<SelectField value={activityFilter} onChange={(event) => { setActivityFilter(event.target.value); resetListPage(); }}>
+            <option value="all">Tất cả</option>
+            {attendanceOnly ? <>
+              <option value="pending">Sắp diễn ra</option>
+              <option value="progress">Đang diễn ra</option>
+            </> : [...new Set(source.map((activity) => activity.status))].map((status) => <option key={status} value={status}>{activityStatusLabel(status)}</option>)}
           </SelectField></label>}</form>}
-          {data.user.role !== 'staff' && <p className="result-count">{visible.length} hoạt động</p>}
-          {visible.length ? <div className={staffList ? 'activity-list staff-activity-list' : 'activity-list'}
-            ref={staffList ? staffListRef : undefined} tabIndex={staffList ? 0 : undefined} role={staffList ? 'region' : undefined}
-            aria-label={staffList ? 'Danh sách thẻ hoạt động' : undefined}
-            onScroll={staffList ? (event) => {
+          {visible.length ? <div className={activityScroller ? 'activity-list activity-scroll-list' : 'activity-list'}
+            ref={activityScroller ? activityListRef : undefined} tabIndex={activityScroller ? 0 : undefined} role={activityScroller ? 'region' : undefined}
+            aria-label={activityScroller ? 'Danh sách thẻ hoạt động' : undefined}
+            onScroll={activityScroller ? (event) => {
               const list = event.currentTarget;
               if (pageItems.length < visible.length && list.scrollHeight - list.scrollTop - list.clientHeight < 80) {
-                setPage((current) => Math.max(current, page + 1));
+                setActivityPage((current) => Math.max(current, activityPage + 1));
               }
-            } : undefined}>{pageItems.map(activityCard)}</div> : <div className="surface workspace-empty"><Icon name="calendar" /><h2>Chưa có hoạt động phù hợp</h2>{showSearch && <p>Thử thay đổi từ khóa hoặc bộ lọc.</p>}</div>}
-          {!staffList && visible.length > 10 && <div className="workspace-pagination"><button className="button button-outline" disabled={page === 1} onClick={() => setPage(page - 1)}>Trang trước</button><span>Trang {page}</span><button className="button button-outline" disabled={page * 10 >= visible.length} onClick={() => setPage(page + 1)}>Trang sau</button></div>}
+            } : undefined}>{pageItems.map(activityCard)}</div> : <div className="surface workspace-empty"><Icon name="calendar" /><h2>Chưa có hoạt động nào!</h2></div>}
+          {!activityScroller && visible.length > 10 && <div className="workspace-pagination"><button className="button button-outline" disabled={page === 1} onClick={() => setPage(page - 1)}>Trang trước</button><span>Trang {page}</span><button className="button button-outline" disabled={page * 10 >= visible.length} onClick={() => setPage(page + 1)}>Trang sau</button></div>}
         </>}
 
-        {selected && <div className={data.user.role === 'staff' ? 'activity-detail-grid' : 'activity-list'}>
-          <section className="surface activity-detail">
-            <h2>Thông tin chung</h2><ActivityMedia src={selected.imageUrl} preview /><h3>{selected.name}</h3>{selected.description && <p>{selected.description}</p>}
-            <dl className="activity-facts"><div><dt>Bắt đầu</dt><dd>{dateTime(selected.startAt)}</dd></div><div><dt>Kết thúc</dt><dd>{dateTime(selected.endAt)}</dd></div><div><dt>Địa điểm</dt><dd>{selected.location || 'Chưa có thông tin'}</dd></div><div><dt>Điểm hoạt động</dt><dd>{selected.points}</dd></div><div><dt>Điểm danh khi kết thúc</dt><dd>{selected.requiresCheckout ? 'Bắt buộc' : 'Không bắt buộc'}</dd></div></dl>
-            {selected.locationNote && <dl className="activity-facts"><div><dt>Ghi chú địa điểm</dt><dd>{selected.locationNote}</dd></div></dl>}
-            {student && <div className="activity-card-actions"><button className="button button-primary" disabled title={locked}>{selected.registrationStatus ? 'Hủy đăng ký' : 'Đăng ký'}</button></div>}
-            {selected.status !== 'draft' && <p><span className="status-label">{activityStatusLabel(selected.status)}</span></p>}
+        {selected && <div className="activity-detail-grid">
+          <section className="surface activity-detail activity-general">
+            <div className="activity-detail-section-heading"><h2>Thông tin chung</h2><ActivityStatusLabel status={selected.status} /></div>
+            <h3 className="activity-detail-name">{selected.name}</h3>
+            <ActivityMedia src={selected.imageUrl} preview />{selected.description && <p>{selected.description}</p>}
+            <dl className="activity-facts">
+              <div><dt>Bắt đầu</dt><dd>{dateTime(selected.startAt)}</dd></div>
+              <div><dt>Kết thúc</dt><dd>{dateTime(selected.endAt)}</dd></div>
+              <div className="activity-location"><dt>Địa điểm</dt><dd>{selected.location || 'Chưa có thông tin'}</dd></div>
+              {selected.locationNote && <div className="activity-location-note"><dt>Ghi chú</dt><dd>{selected.locationNote}</dd></div>}
+              <div className="activity-points"><dt>Điểm hoạt động</dt><dd>{selected.points}</dd></div>
+              <div className="activity-checkout-fact"><dt>Check-out</dt><dd>{selected.requiresCheckout ? 'Bắt buộc' : 'Không bắt buộc'}</dd></div>
+            </dl>
           </section>
-          <ActivityAssignments activity={selected} actorId={data.user.id} editable={canEdit} canComplete={data.user.role === 'staff' && selected.ownerId === data.user.id && !['draft', 'cancelled', 'issues'].includes(selected.status)} />
+          {staffList && <ActivityAssignments activity={selected} actorId={data.user.id} editable={canEdit} canComplete={selected.ownerId === data.user.id && !['draft', 'cancelled', 'issues'].includes(selected.status)} />}
         </div>}
 
         {view === 'attendance' && <><p className="workspace-description">Phiên điểm danh của các hoạt động bạn đã đăng ký.</p>{registrations.flatMap((activity) => activity.sessions.map((session, index) => <section className="surface attendance-card" key={`${activity.id}-${index}`}><h2>{activity.name}</h2><p>{session.type === 'check_in' ? 'Check-in' : 'Checkout'} · {statusLabels[session.status] ?? 'Chưa xác định'}</p><p>{dateTime(session.startAt)} — {dateTime(session.endAt)}</p><div className="verification-steps"><span>Quét QR</span><span>Vị trí GPS</span><span>Xác minh FaceIO</span><span>Xác nhận</span></div><ServiceNotice title={locked}>{locked}</ServiceNotice><button className="button button-primary" disabled>Bắt đầu điểm danh</button></section>))}{!registrations.some((activity) => activity.sessions.length) && <div className="surface workspace-empty"><h2>Chưa có phiên điểm danh</h2></div>}</>}

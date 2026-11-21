@@ -193,13 +193,20 @@ test('staff creates/edits a draft, preserves local assignments and cannot edit a
     const card = page.locator('.activity-list > .activity-card').filter({ hasText: `${prefix}-updated` });
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(card.getByRole('img', { name: 'Chưa có ảnh minh họa' })).toBeVisible();
-    await expect(card.getByText('Khởi tạo', { exact: true })).toHaveCount(0);
+    await expect(card.getByText('Khởi tạo', { exact: true })).toBeVisible();
+    const deleteDraft = card.getByRole('button', { name: 'Xóa bản nháp', exact: true });
+    await expect(deleteDraft).toBeVisible();
+    await expect(deleteDraft).toBeEnabled();
+    await deleteDraft.click();
+    const deleteConfirmation = card.getByRole('dialog', { name: 'Xác nhận xóa bản nháp' });
+    await expect(deleteConfirmation).toBeVisible();
+    await deleteConfirmation.getByRole('button', { name: 'Giữ bản nháp' }).click();
     await expect(card.getByRole('link', { name: 'Chỉnh sửa hoạt động' })).toHaveCount(0);
-    await card.getByRole('link', { name: `Xem ${prefix}-updated`, exact: true }).click();
+    await card.getByRole('link', { name: `Xem chi tiết ${prefix}-updated`, exact: true }).click();
     await expect(page).toHaveURL(`/system?view=activities&activity=${id}`);
     await expect(page.getByRole('navigation', { name: 'Các mục hoạt động' })).toHaveCount(0);
-    await expect(page.locator('.activity-detail > h2')).toHaveText(['Thông tin chung', 'Phân công']);
-    await expect(page.locator('.activity-detail').first().getByText('Khởi tạo', { exact: true })).toHaveCount(0);
+    await expect(page.locator('.activity-detail > .activity-detail-section-heading > h2')).toHaveText(['Thông tin chung', 'Phân công']);
+    await expect(page.locator('.activity-detail-section-heading').getByText('Khởi tạo', { exact: true })).toBeVisible();
     await expect(page.getByText('Chuẩn bị vật dụng', { exact: true })).toBeVisible();
     await expect(page.getByText('Vào cổng phía đông', { exact: true })).toBeVisible();
     await page.getByRole('link', { name: 'Chỉnh sửa hoạt động', exact: true }).click();
@@ -234,7 +241,7 @@ test('staff creates/edits a draft, preserves local assignments and cannot edit a
     await expect(searchBox).toHaveAttribute('placeholder', 'Nhập tên hoạt động');
     await page.getByRole('combobox', { name: 'Trạng thái hoạt động' }).selectOption('progress');
     await searchBox.fill('khong-co-ket-qua-kiem-thu');
-    await expect(page.getByText('Chưa có hoạt động phù hợp', { exact: true })).toBeVisible();
+    await expect(page.getByText('Chưa có hoạt động nào!', { exact: true })).toBeVisible();
     await searchBox.clear();
     await expect(page.getByRole('heading', { name: `${prefix}-updated`, exact: true })).toBeVisible();
     await db.hoat_dong.updateMany({
@@ -332,6 +339,8 @@ test('staff creates/edits a draft, preserves local assignments and cannot edit a
     const openDelete = page.getByRole('button', { name: 'Xóa bản nháp', exact: true });
     await expect(page.getByRole('button', { name: 'Xem ảnh minh họa' })).toHaveCount(0);
     const deleteDialog = page.getByRole('dialog', { name: 'Xác nhận xóa bản nháp' });
+    const localAssignment = { key: `cm:assignment-draft:${staffId}:${deleteId}`, value: JSON.stringify({ v: 1, assignments: [{ key: 'test-task', name: 'Nhiệm vụ của bản nháp' }] }) };
+    await page.evaluate(({ key, value }) => localStorage.setItem(key, value), localAssignment);
     await openDelete.click();
     await deleteDialog.getByRole('button', { name: 'Giữ bản nháp' }).click();
     expect(await db.hoat_dong.count({ where: { id_hoat_dong: deleteId } })).toBe(1);
@@ -340,11 +349,17 @@ test('staff creates/edits a draft, preserves local assignments and cannot edit a
       method: 'DELETE', headers: { 'Content-Type': 'application/json' },
     })).status, deleteId);
     expect(linked).toBe(409);
-    await db.dang_ky_hoat_dong.delete({ where: { id_dang_ky: registration.id_dang_ky } });
     await openDelete.click();
+    const blockedDeletion = page.waitForResponse((response) => response.url().endsWith(`/api/backend/activities/${deleteId}`) && response.request().method() === 'DELETE');
+    await deleteDialog.getByRole('button', { name: 'Xóa bản nháp', exact: true }).click();
+    expect((await blockedDeletion).status()).toBe(409);
+    await expect(deleteDialog.getByRole('button', { name: 'Giữ bản nháp' })).toBeEnabled();
+    expect(await page.evaluate((key) => localStorage.getItem(key), localAssignment.key)).toBe(localAssignment.value);
+    await db.dang_ky_hoat_dong.delete({ where: { id_dang_ky: registration.id_dang_ky } });
     await deleteDialog.getByRole('button', { name: 'Xóa bản nháp', exact: true }).click();
     await expect(page).toHaveURL('/system?view=activities');
     await expect(toasts.getByText('Đã xóa bản nháp.', { exact: true })).toBeVisible();
+    expect(await page.evaluate((key) => localStorage.getItem(key), localAssignment.key)).toBeNull();
     expect(await db.hoat_dong.count({ where: { id_hoat_dong: deleteId } })).toBe(0);
     expect((await context.request.get(imageUrl)).status()).toBe(404);
   } finally {
