@@ -44,7 +44,7 @@ export function ActivityEditor({ actorId, id }: { actorId: number; id: number | 
   const [assignmentDirty, setAssignmentDirty] = useState(false);
   const [image, setImage] = useState<{ file: File; url: string } | null>(null);
   const [removeImage, setRemoveImage] = useState(false);
-  const [plan, setPlan] = useState<File | null>(null);
+  const [plan, setPlan] = useState<{ file: File; url: string } | null>(null);
   const [removePlan, setRemovePlan] = useState(false);
   const [removeFile, setRemoveFile] = useState<'image' | 'plan'>();
   const removeDialog = useRef<HTMLDialogElement>(null);
@@ -53,6 +53,7 @@ export function ActivityEditor({ actorId, id }: { actorId: number; id: number | 
   const imageInput = useRef<HTMLInputElement>(null);
   const imageDialog = useRef<HTMLDialogElement>(null);
   useEffect(() => () => { if (image) URL.revokeObjectURL(image.url); }, [image]);
+  useEffect(() => () => { if (plan) URL.revokeObjectURL(plan.url); }, [plan]);
   const [storageConflict, setStorageConflict] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const ready = draft !== null;
@@ -147,14 +148,14 @@ export function ActivityEditor({ actorId, id }: { actorId: number; id: number | 
     setSaving(true); setError(''); setMessage('');
     try {
       const { name, description, startAt, endAt, location, locationNote, latitude, longitude, capacity, requiresCheckout } = draft;
-      const payload = JSON.stringify({ name, description: description?.trim() || null, startAt, endAt, location, locationNote, latitude, longitude, capacity, points, requiresCheckout,
+      const payload = JSON.stringify({ name, description: description?.trim() || null, startAt, endAt, location, locationNote: locationNote?.trim() || null, latitude, longitude, capacity, points, requiresCheckout,
         assignments: assignments.map((row) => ({ name: row.name, userId: Number(row.userId), type: row.type, description: row.description })),
         ...(removeImage && { removeImage }), ...(removePlan && { removePlan }), ...(publish && { publish }), ...(draft.id ? { revision: draft.revision } : {}) });
       const form = new FormData();
       if (image || plan) {
         form.set('draft', payload);
         if (image) form.set('image', image.file);
-        if (plan) form.set('plan', plan);
+        if (plan) form.set('plan', plan.file);
       }
       const response = await fetch(`/api/backend/activities${draft.id ? `/${draft.id}` : ''}`, {
         method: draft.id ? 'PATCH' : 'POST', ...(image || plan ? {} : { headers: { 'Content-Type': 'application/json' } }), body: image || plan ? form : payload,
@@ -189,6 +190,9 @@ export function ActivityEditor({ actorId, id }: { actorId: number; id: number | 
   const disabled = !draft.editable || saving || storageConflict;
   const previewImage = removeImage ? null : image?.url ?? draft.imageUrl;
   const imageName = previewImage ? image?.file.name ?? draft.imageName ?? 'Ảnh minh họa' : '';
+  const planName = plan?.file.name ?? (removePlan ? '' : draft.planName ?? '');
+  const planIsPdf = /\.pdf$/i.test(planName);
+  const previewPlan = removePlan ? null : plan?.url ?? (draft.planUrl && `${draft.planUrl}${planIsPdf ? '?preview=1' : ''}`);
   return <div className="container system-workspace activity-editor">
     <ActivityBackLink />
     <div className="workspace-heading"><h1 ref={heading} tabIndex={-1}>{id ? 'Chỉnh sửa hoạt động' : 'Tạo hoạt động'}</h1></div>
@@ -261,10 +265,10 @@ export function ActivityEditor({ actorId, id }: { actorId: number; id: number | 
               <input aria-label="Tên tệp hình ảnh minh họa" readOnly value={imageName} placeholder="Chọn ảnh minh họa" title={imageName} />
               <button type="button" className="button button-outline" onClick={() => imageInput.current?.click()}>Tải lên</button>
               <button type="button" className="button button-outline" disabled={!previewImage} onClick={() => imageDialog.current?.showModal()}>Xem</button>
-              <button type="button" className="button button-outline activity-danger" disabled={!previewImage} onClick={() => {
+              <button type="button" className="button button-outline activity-danger" aria-label="Gỡ ảnh" disabled={!previewImage} onClick={() => {
                 if (image) clearImageSelection();
                 else { setRemoveFile('image'); removeDialog.current?.showModal(); }
-              }}>Gỡ ảnh</button>
+              }}>Gỡ</button>
             </div>
           </div>
           <div className="field full-width">
@@ -277,17 +281,21 @@ export function ActivityEditor({ actorId, id }: { actorId: number; id: number | 
                 toast('error', 'Chọn tệp PDF, XLS hoặc XLSX hợp lệ, tối đa 5 MB.');
                 return;
               }
-              setRemovePlan(false); setPlan(file);
+              setRemovePlan(false);
+              setPlan({ file, url: URL.createObjectURL(/\.pdf$/i.test(file.name) ? file.slice(0, file.size, 'application/pdf') : file) });
             }} />
             <div className="activity-plan-upload">
-              <input aria-label="Tên tệp kế hoạch" readOnly value={plan?.name ?? (removePlan ? '' : draft.planName ?? '')} placeholder="Chọn tệp kế hoạch" title={plan?.name ?? (removePlan ? '' : draft.planName ?? '')} />
+              <input aria-label="Tên tệp kế hoạch" readOnly value={planName} placeholder="Chọn tệp kế hoạch" title={planName} />
               <button type="button" className="button button-outline" onClick={() => planInput.current?.click()}>Tải lên</button>
-              <button type="button" className="button button-outline activity-danger" disabled={!plan && (!draft.planUrl || removePlan)} onClick={() => {
+              {previewPlan ? <a className="button button-outline" href={previewPlan} aria-label="Xem tệp kế hoạch"
+                target={planIsPdf ? '_blank' : undefined} rel={planIsPdf ? 'noopener noreferrer' : undefined}
+                download={planIsPdf ? undefined : planName}>Xem</a>
+                : <button type="button" className="button button-outline" aria-label="Xem tệp kế hoạch" disabled>Xem</button>}
+              <button type="button" className="button button-outline activity-danger" aria-label="Gỡ tệp" disabled={!previewPlan} onClick={() => {
                 if (plan) { setPlan(null); if (planInput.current) planInput.current.value = ''; }
                 else { setRemoveFile('plan'); removeDialog.current?.showModal(); }
-              }}>Gỡ tệp</button>
+              }}>Gỡ</button>
             </div>
-            {draft.planUrl && !removePlan && <a className="text-button" href={draft.planUrl} download>Tải tệp đã lưu</a>}
           </div>
         </div>
         <div hidden={tab !== 'schedule'} className="editor-grid">
@@ -295,7 +303,13 @@ export function ActivityEditor({ actorId, id }: { actorId: number; id: number | 
           <div className="field"><label htmlFor="activity-end">Kết thúc</label><input id="activity-end" type="datetime-local" value={localTime(draft.endAt)} onChange={(event) => change('endAt', utcTime(event.target.value))} /></div>
           <div className="field full-width"><label htmlFor="activity-location">Địa điểm</label><input id="activity-location" maxLength={2000} value={draft.location ?? ''} onChange={(event) => { const location = event.target.value; setDraft((current) => current ? { ...current, location, latitude: null, longitude: null } : current); setLocationSearch(location); setDirty(true); setMessage('Địa điểm đã thay đổi. Ghim lại vị trí trước khi lưu tọa độ.'); }} /><p className="field-hint">Nhập địa chỉ kèm tỉnh/thành để bản đồ tự tìm vị trí.</p></div>
           <div className="field full-width"><label htmlFor="activity-location-note">Ghi chú địa điểm</label><textarea id="activity-location-note" rows={3} maxLength={4000} value={draft.locationNote ?? ''} placeholder="Ví dụ: cổng vào, tầng hoặc hướng dẫn tìm địa điểm" onChange={(event) => change('locationNote', event.target.value)} /></div>
-          {tab === 'schedule' && <LocationPicker latitude={draft.latitude} longitude={draft.longitude} searchQuery={locationSearch} disabled={disabled} onSelect={(location) => { setDraft((current) => current ? { ...current, location, latitude: null, longitude: null } : current); setDirty(true); setMessage('Địa điểm đã thay đổi. Ghim lại vị trí trước khi lưu tọa độ.'); }} onChange={(point) => { setDraft((current) => current ? { ...current, latitude: point?.lat ?? null, longitude: point?.lng ?? null } : current); setLocationSearch(''); setDirty(true); setMessage(''); }} />}
+          {tab === 'schedule' && <LocationPicker latitude={draft.latitude} longitude={draft.longitude} searchQuery={locationSearch} disabled={disabled}
+            onSelect={({ label, lat, lng }) => {
+              setDraft((current) => current ? { ...current, location: label, latitude: lat, longitude: lng } : current);
+              setDirty(true);
+              setMessage('Đã chọn và ghim địa điểm.');
+            }}
+            onChange={(point) => { setDraft((current) => current ? { ...current, latitude: point?.lat ?? null, longitude: point?.lng ?? null } : current); setLocationSearch(''); setDirty(true); setMessage(''); }} />}
         </div>
         <div hidden={tab !== 'assignments'} className="assignment-editor">
           <p className="field-hint">Phân công của bản nháp chỉ hiển thị trên thiết bị đã lưu.</p>

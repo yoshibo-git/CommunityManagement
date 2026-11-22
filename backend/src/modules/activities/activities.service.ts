@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { createHash } from 'node:crypto';
+import { beforeRegistrationDeadline } from '../../common/registration-deadline';
 import type { IncomingMessage } from 'node:http';
 import { PrismaService } from '../../prisma/prisma.service';
 import { Prisma } from '../../generated/prisma/client';
@@ -9,11 +10,6 @@ import { activityImageName, activityImageUrl, discardActivityImage, readActivity
 import { activityPlanName, activityPlanUrl, readActivityPlan, storeActivityPlan } from './activity-image';
 
 const revision = (row: unknown) => createHash('sha256').update(JSON.stringify(row)).digest('hex');
-const beforeRegistrationDeadline = (startAt: Date) => {
-  const day = 86400000;
-  const offset = 7 * 3600000;
-  return Date.now() < (Math.floor((startAt.getTime() + offset) / day) - 1) * day - offset;
-};
 
 @Injectable()
 export class ActivitiesService {
@@ -143,6 +139,42 @@ export class ActivitiesService {
     });
   }
 
+  async transitionOngoing(user: Principal, id: number, status: 'pending_completed' | 'pending_issues', reason?: string) {
+    if (user.role !== 'staff') throw new ForbiddenException();
+    if (!Number.isSafeInteger(id) || id < 1 || id > 4294967295) throw new BadRequestException();
+    if (status === 'pending_issues' && !reason?.trim()) throw new BadRequestException();
+    return this.prisma.runInTransaction(async (tx) => {
+      await this.auth.lockForWrite(tx, user, 'staff');
+      await tx.$queryRaw`SELECT id_hoat_dong FROM hoat_dong WHERE id_hoat_dong = ${id} FOR UPDATE`;
+      const where = { id_hoat_dong: id };
+      const activity = await tx.hoat_dong.findUnique({
+        where,
+        select: {
+          ten_hoat_dong: true, trang_thai: true,
+          chi_tiet_hoat_dong: { select: { thoi_gian_bat_dau: true, thoi_gian_ket_thuc: true } },
+          dang_ky_hoat_dong: { where: { trang_thai: 'registered' }, select: { id_nguoi_dung: true } },
+        },
+      });
+      if (!activity) throw new NotFoundException();
+      const detail = activity.chi_tiet_hoat_dong;
+      const now = Date.now();
+      if (activity.trang_thai !== 'progress' || !detail ||
+        now < detail.thoi_gian_bat_dau.getTime() ||
+        (status === 'pending_issues' && now >= detail.thoi_gian_ket_thuc.getTime())) {
+        throw new ConflictException({ code: 'STATE_CONFLICT', message: 'Không thể thực hiện thao tác ở trạng thái hoặc khung giờ hiện tại.' });
+      }
+      await tx.hoat_dong.update({ where, data: { trang_thai: status } });
+      if (status === 'pending_issues' && activity.dang_ky_hoat_dong.length) {
+        await tx.thong_bao.create({ data: {
+          id_hoat_dong: id, loai_thong_bao: 'NOTI-10', tieu_de: 'Hoạt động đang xử lý sự cố',
+          noi_dung: `${activity.ten_hoat_dong}. Lý do: ${reason}`,
+          nguoi_nhan_thong_bao: { create: activity.dang_ky_hoat_dong },
+        } });
+      }
+      return { id, status };
+    });
+  }
+
   async updatePublishedDetails(user: Principal, id: number, body: { name: string; description?: string | null; locationNote?: string | null; revision: string }) {
     if (user.role !== 'staff') throw new ForbiddenException();
     if (!Number.isSafeInteger(id) || id < 1 || id > 4294967295) throw new BadRequestException();
@@ -218,15 +250,13 @@ export class ActivitiesService {
       if (leader && !people.some((person) => person.id_nguoi_dung === leader.userId && person.vai_tro.ten_vai_tro === 'staff')) {
         throw new BadRequestException({ code: 'INVALID_LEADER_ROLE', message: 'Trưởng BTC phải là tài khoản Quản lý đang hoạt động.' });
       }
-      let existingPlan: string | null = null;
       if (id !== undefined) {
         await tx.$queryRaw`SELECT id_hoat_dong FROM hoat_dong WHERE id_hoat_dong = ${id} FOR UPDATE`;
         const current = await tx.hoat_dong.findFirst({ where: { id_hoat_dong: id, id_nguoi_tao: user.id }, include: { chi_tiet_hoat_dong: true } });
         if (!current) throw new NotFoundException();
         if (current.trang_thai !== 'draft' || revision(current) !== expectedRevision) throw new ConflictException({ code: 'STATE_CONFLICT', message: 'Hoạt động đã thay đổi hoặc không còn là bản nháp. Vui lòng tải lại.' });
         if (imageKey !== undefined) previousImage = current.hinh_anh;
-        existingPlan = current.ke_hoach_hoat_dong;
-        if (planKey !== undefined) previousPlan = existingPlan;
+        if (planKey !== undefined) previousPlan = current.ke_hoach_hoat_dong;
         if (current.chi_tiet_hoat_dong && (await tx.phan_cong_nhiem_vu.count({ where: { id_chi_tiet_hoat_dong: current.chi_tiet_hoat_dong.id_chi_tiet_hoat_dong } }) || await tx.phien_diem_danh.count({ where: { id_chi_tiet_hoat_dong: current.chi_tiet_hoat_dong.id_chi_tiet_hoat_dong } }))) throw new ConflictException();
         const detail = current.chi_tiet_hoat_dong;
         body = { ...body,
@@ -247,9 +277,16 @@ export class ActivitiesService {
       if (!!body.startAt !== !!body.endAt || (hasDates && (new Date(body.endAt!).getTime() <= new Date(body.startAt!).getTime() || !/(Z|[+-]\d\d:\d\d)$/.test(body.startAt!) || !/(Z|[+-]\d\d:\d\d)$/.test(body.endAt!)))) {
         throw new BadRequestException({ code: 'VALIDATION_FAILED', message: 'Nhập đủ thời gian bắt đầu/kết thúc có múi giờ; thời gian kết thúc phải sau bắt đầu.' });
       }
-      if (body.publish && (!hasDates || !body.location?.trim() || body.latitude == null || body.longitude == null ||
-        !(planKey === undefined ? existingPlan : planKey) || !beforeRegistrationDeadline(new Date(body.startAt!)))) {
-        throw new BadRequestException({ code: 'PUBLISH_INCOMPLETE', message: 'Nhập lịch còn hạn đăng ký, địa điểm, ghim tọa độ và tải tệp kế hoạch trước khi công bố.' });
+      if (body.publish) {
+        const missing = [
+          ...(!hasDates ? ['Nhập đủ giờ bắt đầu và kết thúc.'] : []),
+          ...(!body.location?.trim() ? ['Nhập địa điểm.'] : []),
+          ...(body.latitude == null || body.longitude == null ? ['Ghim vị trí trên bản đồ.'] : []),
+        ];
+        if (missing.length) throw new BadRequestException({ code: 'PUBLISH_INCOMPLETE', message: missing.join(' ') });
+        if (!beforeRegistrationDeadline(new Date(body.startAt!))) {
+          throw new BadRequestException({ code: 'DEADLINE_PASSED', message: 'Hoạt động đã qua hạn công bố. Chọn ngày bắt đầu muộn hơn.' });
+        }
       }
       if (body.publish && id !== undefined && await tx.dang_ky_hoat_dong.count({ where: { id_hoat_dong: id, id_nguoi_dung: { in: ids }, trang_thai: 'registered' } })) {
         throw new ConflictException({ code: 'STATE_CONFLICT', message: 'Người phụ trách đã đăng ký tham gia hoạt động này.' });

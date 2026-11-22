@@ -12,16 +12,23 @@ function cameraError(error: unknown) {
   return 'Không thể mở camera. Vui lòng thử lại.';
 }
 
-export function FaceEnrollment({ ticket, purpose, onComplete, onCancel }: {
+export function FaceEnrollment(props: {
   ticket: string;
   purpose: 'enroll' | 'verify';
   onComplete: (userId: number) => Promise<void>;
   onCancel: () => void;
+} | {
+  purpose: 'attendance';
+  activityId: number;
+  onComplete: () => void;
+  onCancel: () => void;
 }) {
+  const { purpose, onCancel } = props;
+  const attendance = purpose === 'attendance';
   const video = useRef<HTMLVideoElement>(null);
   const confirmation = useRef<HTMLDialogElement>(null);
-  const [camera, setCamera] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
-  const [opening, setOpening] = useState(0);
+  const [camera, setCamera] = useState<'idle' | 'loading' | 'ready' | 'error'>(attendance ? 'loading' : 'idle');
+  const [opening, setOpening] = useState(attendance ? 1 : 0);
   const [pending, setPending] = useState(false);
   const [expired, setExpired] = useState(false);
   const toast = useToast();
@@ -34,12 +41,13 @@ export function FaceEnrollment({ ticket, purpose, onComplete, onCancel }: {
   }, [registered]);
 
   useEffect(() => {
+    if (attendance) return;
     const timer = window.setTimeout(() => {
       setExpired(true);
       setOpening(0);
     }, 300_000);
     return () => window.clearTimeout(timer);
-  }, []);
+  }, [attendance]);
 
   useEffect(() => {
     if (expired && !registered) {
@@ -95,12 +103,13 @@ export function FaceEnrollment({ ticket, purpose, onComplete, onCancel }: {
       if (!jpeg) throw new Error('Capture unavailable');
       const form = new FormData();
       form.set('image', jpeg, 'capture.jpg');
-      const route = enrolling ? 'face/enroll' : 'login/face';
-      const response = await fetch(`/api/backend/auth/${route}`, {
-        method: 'POST', headers: { Authorization: `Bearer ${ticket}` }, body: form,
+      const url = props.purpose === 'attendance' ? `/api/backend/activities/${props.activityId}/attendance-test/face`
+        : `/api/backend/auth/${enrolling ? 'face/enroll' : 'login/face'}`;
+      const response = await fetch(url, {
+        method: 'POST', ...(props.purpose !== 'attendance' && { headers: { Authorization: `Bearer ${props.ticket}` } }), body: form,
       });
       if (!response.ok) {
-        if (response.status === 401 || response.status === 429) {
+        if (!attendance && (response.status === 401 || response.status === 429)) {
           setExpired(true);
           setOpening(0);
           return;
@@ -109,7 +118,12 @@ export function FaceEnrollment({ ticket, purpose, onComplete, onCancel }: {
         toast('error', payload.message ?? 'Không thể xử lý ảnh khuôn mặt.');
         return;
       }
-      if (enrolling) {
+      if (props.purpose === 'attendance') {
+        const result = await response.json() as { verified?: boolean };
+        if (result.verified !== true) throw new Error('Attendance face not verified');
+        setOpening(0);
+        props.onComplete();
+      } else if (enrolling) {
         const result = await response.json() as { registered?: boolean };
         if (result.registered !== true) throw new Error('Enrollment not confirmed');
         setOpening(0);
@@ -117,11 +131,12 @@ export function FaceEnrollment({ ticket, purpose, onComplete, onCancel }: {
       } else {
         const result = await response.json() as { id?: number };
         if (typeof result.id !== 'number' || !Number.isSafeInteger(result.id) || result.id <= 0) throw new Error('Session not confirmed');
-        await onComplete(result.id);
+        await props.onComplete(result.id);
         setOpening(0);
       }
     } catch {
-      toast('error', enrolling ? 'Không thể xác nhận đã lưu mẫu khuôn mặt. Vui lòng thử lại.' : 'Không thể xác nhận phiên đăng nhập. Vui lòng thử lại.');
+      toast('error', attendance ? 'Không thể xác thực khuôn mặt. Vui lòng thử lại.'
+        : enrolling ? 'Không thể xác nhận đã lưu mẫu khuôn mặt. Vui lòng thử lại.' : 'Không thể xác nhận phiên đăng nhập. Vui lòng thử lại.');
     } finally {
       setPending(false);
     }
@@ -143,15 +158,15 @@ export function FaceEnrollment({ ticket, purpose, onComplete, onCancel }: {
     {acknowledged && <div><button type="button" className="button button-primary" onClick={onCancel}>Quay lại đăng nhập</button></div>}
   </div>;
 
-  return <div className="auth-card surface face-scan">
-    <h1>{enrolling ? 'Đăng ký khuôn mặt' : 'Xác thực khuôn mặt'}</h1>
+  return <div className={attendance ? 'face-scan' : 'auth-card surface face-scan'}>
+    {attendance ? <h2>Xác thực khuôn mặt</h2> : <h1>{enrolling ? 'Đăng ký khuôn mặt' : 'Xác thực khuôn mặt'}</h1>}
     <p id="face-scan-guide">Cấp quyền camera khi được hỏi. Chọn nơi đủ sáng, nhìn thẳng và đặt khuôn mặt vào giữa khung.{enrolling && ' Hệ thống lưu mẫu mã hóa sau khi đăng ký.'}</p>
     <div className="face-guide-preview" hidden={camera !== 'ready' || expired}>
       <video ref={video} muted playsInline aria-label="Hình ảnh xem trước từ camera" aria-describedby="face-scan-guide" />
     </div>
     {camera === 'loading' && !expired && <p role="status">Đang chờ quyền truy cập camera…</p>}
     <div className="face-guide-actions">
-      <button className="button button-outline" type="button" disabled={pending} onClick={onCancel}>Quay về đăng nhập</button>
+      <button className="button button-outline" type="button" disabled={pending} onClick={onCancel}>{attendance ? 'Đóng' : 'Quay về đăng nhập'}</button>
       {!expired && (camera === 'ready'
         ? <button className="button button-primary" type="button" disabled={pending} onClick={() => void capture()}>{pending ? 'Đang xử lý…' : enrolling ? 'Chụp và đăng ký' : 'Chụp và xác thực'}</button>
         : <button className="button button-primary" type="button" disabled={camera === 'loading'} onClick={() => {

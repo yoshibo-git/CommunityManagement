@@ -1,7 +1,7 @@
 import { notFound, redirect } from 'next/navigation';
 import { UserWorkspace } from '@/components/user-workspace';
 import { backendUrl, sessionHeaders } from '@/lib/backend';
-import { workspaceViews, type WorkspaceData, type WorkspaceView } from '@/lib/workspace';
+import { userActivityGroup, workspaceViews, type WorkspaceData, type WorkspaceView } from '@/lib/workspace';
 import { ActivityEditor } from '@/components/activity-editor';
 
 export const dynamic = 'force-dynamic';
@@ -26,9 +26,19 @@ export default async function SystemPage({ searchParams }: { searchParams: Promi
     return <ActivityEditor key={`${data.user.id}:${query.editor}`} actorId={data.user.id} id={id} />;
   }
   const view = query.view ?? (data.user.role === 'admin' ? 'accounts' : 'activities');
-  const allowed = data.user.role === 'admin' ? ['accounts', 'profile'] : data.user.role === 'staff' ? ['activities', 'published', 'evidenceReview', 'tasks', 'profile'] : ['activities', 'registrations', 'attendance', 'statistics', 'evidence', 'tasks', 'profile'];
+  const allowed = data.user.role === 'admin' ? ['accounts', 'profile'] : data.user.role === 'staff' ? ['activities', 'attendance', 'activityReview', 'published', 'evidenceReview', 'tasks', 'profile'] : ['activities', 'registrations', 'attendance', 'statistics', 'evidence', 'tasks', 'profile'];
   if (typeof view !== 'string' || !Object.hasOwn(workspaceViews, view) || !allowed.includes(view)) notFound();
   const activityId = query.activity === undefined ? null : Number(query.activity);
-  if (activityId !== null && (!Number.isSafeInteger(activityId) || !data.activities.some((activity) => activity.id === activityId))) notFound();
-  return <UserWorkspace key={`${view}:${activityId}`} data={data} view={view as WorkspaceView} activityId={activityId} />;
+  if (activityId !== null) {
+    const activity = data.activities.find((item) => item.id === activityId);
+    if (!Number.isSafeInteger(activityId) || !activity) notFound();
+    if (data.user.role === 'staff' && view === 'attendance' && activity.status !== 'progress') notFound();
+    if (view === 'activityReview' && activity.status !== 'pending_completed') notFound();
+    if (data.user.role === 'user' && (
+      (view === 'activities' && !userActivityGroup(activity)) ||
+      (view === 'attendance' && userActivityGroup(activity) !== 'attendance')
+    )) notFound();
+  }
+  const showUpcoming = data.user.role === 'staff' && view === 'activities' && query.group === 'upcoming';
+  return <UserWorkspace key={`${view}:${activityId}:${showUpcoming}`} data={data} view={view as WorkspaceView} activityId={activityId} showUpcoming={showUpcoming} />;
 }

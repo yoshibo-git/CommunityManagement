@@ -10,10 +10,14 @@ import { ActivitiesController } from './modules/activities/activities.controller
 import { ActivitiesService } from './modules/activities/activities.service';
 import { AccountsController } from './modules/users/accounts.controller';
 import { AccountsService } from './modules/users/accounts.service';
+import { RegistrationsController } from './modules/registrations/registrations.controller';
+import { RegistrationsService } from './modules/registrations/registrations.service';
+import { AttendanceController } from './modules/attendance/attendance.controller';
+import { AttendanceService } from './modules/attendance/attendance.service';
 
 @Module({
   imports: [],
-  controllers: [AppController, AuthController, SystemController, ActivitiesController, AccountsController],
-  providers: [PrismaService, AuthService, SessionGuard, WorkspaceService, PublicContentService, ActivitiesService, AccountsService],
+  controllers: [AppController, AuthController, SystemController, ActivitiesController, AccountsController, RegistrationsController, AttendanceController],
+  providers: [PrismaService, AuthService, SessionGuard, WorkspaceService, PublicContentService, ActivitiesService, AccountsService, RegistrationsService, AttendanceService],
 })
 export class AppModule {}

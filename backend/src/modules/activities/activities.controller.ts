@@ -87,10 +87,14 @@ export class ActivitiesController {
     return new StreamableFile(data, { type: mime });
   }
   @Get(':id/plan') @UseGuards(SessionGuard) @Header('Cache-Control', 'no-store') @Header('X-Content-Type-Options', 'nosniff')
-  async plan(@Req() request: AuthRequest, @Param('id', ParseIntPipe) id: number) {
+  async plan(@Req() request: AuthRequest, @Param('id', ParseIntPipe) id: number, @Query('preview') preview?: string) {
     const { data, extension, name } = await this.activities.plan(request.principal, id);
     const filename = encodeURIComponent(name ?? `ke-hoach-hoat-dong${extension}`).replace(/['()*]/g, (c) => '%' + c.charCodeAt(0).toString(16));
-    return new StreamableFile(data, { type: 'application/octet-stream', disposition: `attachment; filename="ke-hoach-hoat-dong${extension}"; filename*=UTF-8''${filename}` });
+    const inlinePdf = extension === '.pdf' && preview === '1';
+    return new StreamableFile(data, {
+      type: inlinePdf ? 'application/pdf' : 'application/octet-stream',
+      disposition: `${inlinePdf ? 'inline' : 'attachment'}; filename="ke-hoach-hoat-dong${extension}"; filename*=UTF-8''${filename}`,
+    });
   }
   @Post() @UseGuards(SessionGuard) @UseInterceptors(draftUpload, DraftPayload)
   create(@Req() request: AuthRequest, @Body() body: DraftDto, @UploadedFiles() files?: DraftFiles) {
@@ -104,6 +108,16 @@ export class ActivitiesController {
   cancel(@Req() request: AuthRequest, @Param('id', ParseIntPipe) id: number, @Body() body: CancelActivityDto) {
     this.auth.assertOrigin(request);
     return this.activities.cancel(request.principal, id, body.reason.trim());
+  }
+  @Post(':id/end-early') @UseGuards(SessionGuard)
+  endEarly(@Req() request: AuthRequest, @Param('id', ParseIntPipe) id: number) {
+    this.auth.assertOrigin(request);
+    return this.activities.transitionOngoing(request.principal, id, 'pending_completed');
+  }
+  @Post(':id/incident') @UseGuards(SessionGuard)
+  reportIncident(@Req() request: AuthRequest, @Param('id', ParseIntPipe) id: number, @Body() body: CancelActivityDto) {
+    this.auth.assertOrigin(request);
+    return this.activities.transitionOngoing(request.principal, id, 'pending_issues', body.reason.trim());
   }
   @Post(':id/tasks/:taskId/complete') @UseGuards(SessionGuard)
   completeTask(@Req() request: AuthRequest, @Param('id', ParseIntPipe) id: number, @Param('taskId', ParseIntPipe) taskId: number) {

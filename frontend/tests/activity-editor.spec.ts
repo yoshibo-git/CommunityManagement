@@ -61,6 +61,7 @@ test('staff creates/edits a draft, preserves local assignments and cannot edit a
     await checkout.click();
     await expect(checkbox).not.toBeChecked();
     await expect(page.locator('.activity-image-upload').getByRole('button', { name: 'Xem', exact: true })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Xem tệp kế hoạch' })).toBeDisabled();
     await expect(page.getByRole('button', { name: 'Gỡ ảnh', exact: true })).toBeDisabled();
     await expect(page.getByRole('button', { name: 'Gỡ tệp', exact: true })).toBeDisabled();
     const created = page.waitForResponse((response) => response.url().endsWith('/api/backend/activities') && response.request().method() === 'POST');
@@ -142,13 +143,20 @@ test('staff creates/edits a draft, preserves local assignments and cannot edit a
     await page.getByRole('button', { name: 'Nháp', exact: true }).click();
     expect((await updated).status()).toBe(200);
     await expect(toasts.getByText('Đã lưu bản nháp và tải tệp lên.', { exact: true })).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Tải tệp đã lưu' })).toBeVisible();
+    const planPreview = page.getByRole('link', { name: 'Xem tệp kế hoạch' });
+    await expect(planPreview).toHaveAttribute('href', `/api/backend/activities/${id}/plan?preview=1`);
+    await expect(planPreview).toHaveAttribute('target', '_blank');
     const storedActivity = await db.hoat_dong.findUniqueOrThrow({ where: { id_hoat_dong: id } });
     planKey = storedActivity.ke_hoach_hoat_dong?.split('|')[0];
     expect(storedActivity.diem_hoat_dong).toBe(5);
     expect(storedActivity.mo_ta).toBeNull();
     expect(await (await context.request.get(`/api/backend/activities/${id}/plan`)).body()).toEqual(plan);
     expect((await request.get(`/api/backend/activities/${id}/plan`)).status()).toBe(401);
+    const previewResponse = await context.request.get(`/api/backend/activities/${id}/plan?preview=1`);
+    expect(previewResponse.headers()['content-type']).toBe('application/pdf');
+    expect(previewResponse.headers()['content-disposition']).toMatch(/^inline;/);
+    expect(await previewResponse.body()).toEqual(plan);
+    expect((await request.get(`/api/backend/activities/${id}/plan?preview=1`)).status()).toBe(401);
     await page.locator('input[type=file][accept=".pdf,.xls,.xlsx"]').setInputFiles({
       name: 'invalid.pdf', mimeType: 'application/pdf', buffer: Buffer.from('invalid'),
     });
@@ -164,7 +172,7 @@ test('staff creates/edits a draft, preserves local assignments and cannot edit a
     await expect(page.getByRole('button', { name: 'Nháp', exact: true })).toBeEnabled();
     await page.locator('input[type=file][accept=".pdf,.xls,.xlsx"]').setInputFiles({ name: 'new-plan.pdf', mimeType: 'application/pdf', buffer: plan });
     await page.getByRole('button', { name: 'Nháp', exact: true }).click();
-    await expect(page.getByRole('link', { name: 'Tải tệp đã lưu' })).toBeVisible();
+    await expect(planPreview).toHaveAttribute('href', `/api/backend/activities/${id}/plan?preview=1`);
     planKey = (await db.hoat_dong.findUniqueOrThrow({ where: { id_hoat_dong: id } })).ke_hoach_hoat_dong?.split('|')[0];
     const stored = await db.chi_tiet_hoat_dong.findUnique({ where: { id_hoat_dong: id } });
     expect(stored.thoi_gian_bat_dau.toISOString()).toBe('2027-03-01T01:00:00.000Z');
@@ -201,7 +209,7 @@ test('staff creates/edits a draft, preserves local assignments and cannot edit a
     const deleteConfirmation = card.getByRole('dialog', { name: 'Xác nhận xóa bản nháp' });
     await expect(deleteConfirmation).toBeVisible();
     await deleteConfirmation.getByRole('button', { name: 'Giữ bản nháp' }).click();
-    await expect(card.getByRole('link', { name: 'Chỉnh sửa hoạt động' })).toHaveCount(0);
+    await expect(card.getByRole('link', { name: 'Chỉnh sửa' })).toHaveCount(0);
     await card.getByRole('link', { name: `Xem chi tiết ${prefix}-updated`, exact: true }).click();
     await expect(page).toHaveURL(`/system?view=activities&activity=${id}`);
     await expect(page.getByRole('navigation', { name: 'Các mục hoạt động' })).toHaveCount(0);
@@ -209,11 +217,14 @@ test('staff creates/edits a draft, preserves local assignments and cannot edit a
     await expect(page.locator('.activity-detail-section-heading').getByText('Khởi tạo', { exact: true })).toBeVisible();
     await expect(page.getByText('Chuẩn bị vật dụng', { exact: true })).toBeVisible();
     await expect(page.getByText('Vào cổng phía đông', { exact: true })).toBeVisible();
-    await page.getByRole('link', { name: 'Chỉnh sửa hoạt động', exact: true }).click();
+    await page.getByRole('link', { name: 'Chỉnh sửa', exact: true }).click();
     await expect(page).toHaveURL(`/system?view=activities&editor=${id}`);
+    await page.getByRole('button', { name: 'Gỡ tệp', exact: true }).click();
+    await page.getByRole('dialog', { name: 'Gỡ tệp kế hoạch?' }).getByRole('button', { name: 'Xác nhận gỡ' }).click();
     await page.getByRole('button', { name: 'Công bố', exact: true }).click();
     await page.getByRole('dialog', { name: 'Công bố hoạt động?' }).getByRole('button', { name: 'Xác nhận công bố' }).click();
     await expect(page).toHaveURL(`/system?view=published&activity=${id}`);
+    expect(await db.hoat_dong.findUniqueOrThrow({ where: { id_hoat_dong: id }, select: { ke_hoach_hoat_dong: true } })).toEqual({ ke_hoach_hoat_dong: null });
     const publishedTask = await db.phan_cong_nhiem_vu.findFirstOrThrow({ where: { id_chi_tiet_hoat_dong: stored.id_chi_tiet_hoat_dong } });
     expect(publishedTask.loai_nhiem_vu).toBe('leader');
     expect(publishedTask.thoi_gian_bat_dau).toBeNull();
@@ -222,6 +233,19 @@ test('staff creates/edits a draft, preserves local assignments and cannot edit a
     await page.reload();
     await expect(page.getByRole('cell', { name: 'Hoàn thành', exact: true })).toBeVisible();
     await db.hoat_dong.update({ where: { id_hoat_dong: id }, data: { trang_thai: 'progress' } });
+    await page.getByRole('link', { name: 'Quay lại', exact: true }).click();
+    await page.getByRole('navigation', { name: 'Các mục hoạt động' }).getByRole('link', { name: 'Điểm danh', exact: true }).click();
+    await expect(page.getByRole('searchbox')).toHaveCount(0);
+    await expect(page.getByRole('combobox')).toHaveCount(0);
+    const ongoingCard = activityList.locator('article').filter({ hasText: `${prefix}-updated` });
+    await expect(ongoingCard.getByRole('button', { name: 'Kết thúc', exact: true })).toBeDisabled();
+    await ongoingCard.getByRole('link', { name: `Xem chi tiết ${prefix}-updated`, exact: true }).click();
+    await expect(page).toHaveURL(`/system?view=attendance&activity=${id}`);
+    await expect(page.getByRole('link', { name: 'Quay lại', exact: true })).toHaveAttribute('href', '/system?view=attendance');
+    await expect(page.getByRole('button', { name: 'Cấu hình', exact: true })).toHaveCount(0);
+    for (const name of ['Sự cố', 'Kết thúc']) {
+      await expect(page.getByRole('button', { name, exact: true })).toBeDisabled();
+    }
     await page.goto(`/system?view=activities&editor=${id}`);
     await expect(page.getByLabel('Tên hoạt động', { exact: true })).toBeDisabled();
     await expect(page.getByRole('button', { name: 'Nháp', exact: true })).toBeDisabled();
@@ -239,16 +263,18 @@ test('staff creates/edits a draft, preserves local assignments and cannot edit a
     await expect.poll(() => activityList.locator('article').count()).toBeGreaterThan(10);
     const searchBox = page.getByRole('searchbox', { name: 'Tìm kiếm' });
     await expect(searchBox).toHaveAttribute('placeholder', 'Nhập tên hoạt động');
-    await page.getByRole('combobox', { name: 'Trạng thái hoạt động' }).selectOption('progress');
+    const publishedStatus = page.getByRole('combobox', { name: 'Trạng thái hoạt động' });
+    await expect(publishedStatus.locator('option[value="progress"], option[value="pending_completed"]')).toHaveCount(0);
+    await publishedStatus.selectOption('published');
     await searchBox.fill('khong-co-ket-qua-kiem-thu');
     await expect(page.getByText('Chưa có hoạt động nào!', { exact: true })).toBeVisible();
-    await searchBox.clear();
-    await expect(page.getByRole('heading', { name: `${prefix}-updated`, exact: true })).toBeVisible();
+    await searchBox.fill(`${prefix}-scroll-`);
+    await expect(page.getByRole('heading', { name: `${prefix}-scroll-0`, exact: true })).toBeVisible();
     await db.hoat_dong.updateMany({
       where: { id_nguoi_tao: staff.id_nguoi_dung, ten_hoat_dong: { startsWith: `${prefix}-scroll-` } },
       data: { trang_thai: 'draft' },
     });
-    await expect(page.getByRole('link', { name: 'Chỉnh sửa hoạt động', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Chỉnh sửa', exact: true })).toHaveCount(0);
     const blocked = await page.evaluate(async (activityId) => (await fetch(`/api/backend/activities/${activityId}`, {
       method: 'DELETE', headers: { 'Content-Type': 'application/json' },
     })).status, id);
@@ -261,17 +287,29 @@ test('staff creates/edits a draft, preserves local assignments and cannot edit a
     expect(publicRows.every((row) => ['published', 'pending', 'progress'].includes(row.status))).toBe(true);
     await page.goto(`/system?view=published&activity=${id}`);
     await expect(page.getByRole('link', { name: 'Quay lại', exact: true })).toHaveAttribute('href', '/system?view=published');
-    await page.getByRole('button', { name: 'Chỉnh sửa hoạt động', exact: true }).click();
+    await page.getByRole('button', { name: 'Cấu hình', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Cấu hình phiên điểm danh' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Mã QR điểm danh' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Phân công', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Chỉnh sửa', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Hủy', exact: true })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Xem chi tiết', exact: true }).click();
+    const sessionDetails = page.getByRole('dialog', { name: 'Chi tiết phiên điểm danh' });
+    await expect(sessionDetails).toBeVisible();
+    await sessionDetails.getByRole('button', { name: 'Đóng', exact: true }).click();
+    await page.getByRole('button', { name: 'Tổng quan', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Phân công', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Chỉnh sửa', exact: true }).click();
     const publishedEdit = page.getByRole('dialog', { name: 'Chỉnh sửa hoạt động' });
     await publishedEdit.getByLabel('Tên hoạt động').fill(`${prefix}-renamed`);
     await publishedEdit.getByLabel('Mô tả').fill('Mô tả cập nhật');
     await publishedEdit.getByRole('button', { name: 'Lưu thay đổi' }).click();
     await expect(toasts).toContainText('Đã cập nhật hoạt động.');
     expect(await db.thong_bao.count({ where: { id_hoat_dong: id, loai_thong_bao: 'NOTI-02', nguoi_nhan_thong_bao: { some: { id_nguoi_dung: registrant.id_nguoi_dung } } } })).toBe(1);
-    await page.getByRole('button', { name: 'Hủy hoạt động', exact: true }).click();
+    await page.getByRole('button', { name: 'Hủy', exact: true }).click();
     const cancel = page.getByRole('dialog', { name: 'Xác nhận hủy hoạt động' });
     await cancel.getByLabel('Lý do hủy').fill('Lý do kiểm thử');
-    await cancel.getByRole('button', { name: 'Hủy hoạt động', exact: true }).click();
+    await cancel.getByRole('button', { name: 'Hủy', exact: true }).click();
     await expect(toasts).toContainText('Đã hủy hoạt động.');
     expect((await db.hoat_dong.findUniqueOrThrow({ where: { id_hoat_dong: id } })).trang_thai).toBe('cancelled');
     expect(await db.dang_ky_hoat_dong.count({ where: { id_hoat_dong: id, id_nguoi_dung: registrant.id_nguoi_dung } })).toBe(1);
@@ -327,7 +365,7 @@ test('staff creates/edits a draft, preserves local assignments and cannot edit a
     const lightbox = page.getByRole('dialog', { name: 'Ảnh minh họa hoạt động' });
     await expect(lightbox).toBeVisible();
     await lightbox.getByRole('button', { name: 'Đóng' }).click();
-    await page.getByRole('link', { name: 'Chỉnh sửa hoạt động', exact: true }).click();
+    await page.getByRole('link', { name: 'Chỉnh sửa', exact: true }).click();
     await page.getByRole('button', { name: 'Gỡ ảnh', exact: true }).click();
     await page.getByRole('dialog', { name: 'Gỡ ảnh minh họa?' }).getByRole('button', { name: 'Xác nhận gỡ' }).click();
     const removingImage = page.waitForResponse((response) => response.url().endsWith(`/api/backend/activities/${deleteId}`) && response.request().method() === 'PATCH');

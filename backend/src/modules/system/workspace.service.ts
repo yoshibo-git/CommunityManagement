@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { activityImageUrl } from '../activities/activity-image';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuthService, Principal } from '../auth/auth.service';
+import { sessionConfigurationRevision } from '../attendance/attendance.service';
 
 @Injectable()
 export class WorkspaceService {
@@ -18,10 +19,25 @@ export class WorkspaceService {
   }
 
   async notifications(userId: number) {
-    const rows = await this.prisma.nguoi_nhan_thong_bao.findMany({ where: { id_nguoi_dung: userId }, orderBy: { id_thong_bao: 'desc' }, take: 10,
-      select: { da_doc: true, thong_bao: { select: { id_thong_bao: true, tieu_de: true, noi_dung: true, thoi_gian_tao: true } } },
+    const where = { id_nguoi_dung: userId };
+    const [rows, unread] = await Promise.all([
+      this.prisma.nguoi_nhan_thong_bao.findMany({ where, orderBy: { id_thong_bao: 'desc' }, take: 10,
+        select: { da_doc: true, thong_bao: { select: { id_thong_bao: true, tieu_de: true, noi_dung: true, thoi_gian_tao: true } } },
+      }),
+      this.prisma.nguoi_nhan_thong_bao.count({ where: { ...where, da_doc: false } }),
+    ]);
+    return { items: rows.map((row) => ({ id: row.thong_bao.id_thong_bao, title: row.thong_bao.tieu_de, content: row.thong_bao.noi_dung, createdAt: row.thong_bao.thoi_gian_tao.toISOString(), read: row.da_doc })), unread };
+  }
+
+  async markNotificationsRead(user: Principal) {
+    return this.prisma.runInTransaction(async (tx) => {
+      await this.auth.lockForWrite(tx, user, user.role);
+      await tx.nguoi_nhan_thong_bao.updateMany({
+        where: { id_nguoi_dung: user.id, da_doc: false },
+        data: { da_doc: true, thoi_gian_doc: new Date() },
+      });
+      return { success: true };
     });
-    return rows.map((row) => ({ id: row.thong_bao.id_thong_bao, title: row.thong_bao.tieu_de, content: row.thong_bao.noi_dung, createdAt: row.thong_bao.thoi_gian_tao.toISOString(), read: row.da_doc }));
   }
 
   async read(user: Principal, includeAccounts = true) {
@@ -34,7 +50,7 @@ export class WorkspaceService {
         dang_ky_hoat_dong: { where: { id_nguoi_dung: user.id }, select: { trang_thai: true } },
         chi_tiet_hoat_dong: { select: {
           thoi_gian_bat_dau: true, thoi_gian_ket_thuc: true, dia_diem: true, ghi_chu_dia_diem: true, yeu_cau_check_out: true,
-          phien_diem_danh: { select: { loai_diem_danh: true, trang_thai: true, thoi_gian_bat_dau: true, thoi_gian_ket_thuc: true } },
+          phien_diem_danh: { select: { id_phien_diem_danh: true, loai_diem_danh: true, trang_thai: true, thoi_gian_bat_dau: true, thoi_gian_ket_thuc: true, ban_kinh_cho_phep: true } },
           phan_cong_nhiem_vu: { where: { OR: [{ id_nguoi_dung: user.id }, ...(user.role === 'staff' ? [{ chi_tiet_hoat_dong: { hoat_dong: { id_nguoi_tao: user.id } } }] : [])] }, select: {
             id_phan_cong: true, id_nguoi_dung: true, ten_nhiem_vu: true, loai_nhiem_vu: true, trang_thai: true,
             thoi_gian_bat_dau: true, thoi_gian_ket_thuc: true, nguoi_dung: { select: { ho_ten: true } },
@@ -67,6 +83,7 @@ export class WorkspaceService {
         sessions: row.chi_tiet_hoat_dong?.phien_diem_danh.map((session) => ({
           type: session.loai_diem_danh, status: session.trang_thai,
           startAt: session.thoi_gian_bat_dau.toISOString(), endAt: session.thoi_gian_ket_thuc.toISOString(),
+          ...(user.role === 'staff' && { radius: session.ban_kinh_cho_phep, revision: sessionConfigurationRevision(session) }),
         })) ?? [],
         assignments: row.chi_tiet_hoat_dong?.phan_cong_nhiem_vu.map((task) => ({
           id: task.id_phan_cong, name: task.ten_nhiem_vu, type: task.loai_nhiem_vu, assignee: task.nguoi_dung.ho_ten, status: task.trang_thai,

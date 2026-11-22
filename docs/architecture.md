@@ -204,6 +204,8 @@ Dùng một nguồn backend constants/validator thống nhất; frontend chỉ s
 | Thực hiện nhiệm vụ BTC | Tài khoản active được phân công | ID, người nhận, trạng thái, thời gian và điều kiện hoạt động |
 | Duyệt nhiệm vụ BTC | `leader` là Manager active; Manager active khác khi leader bị `locked` | Ngoại lệ chỉ cho **duyệt nhiệm vụ**, không tự chuyển quyền operator |
 | Điều hành phiên/rà soát điểm danh | `Manager` active hoặc `leader` active được ủy quyền | Operator policy và hoạt động hiện hành; không fallback tự động do leader bị khóa |
+| Cấu hình phiên, báo sự cố, kết thúc hoạt động đang diễn ra | Mọi `Manager` (`staff`) active | Kiểm lại session, vai trò và trạng thái `progress` trong transaction. Cấu hình và báo sự cố chỉ trong khung giờ diễn ra. Kết thúc được phép từ giờ bắt đầu, kể cả khi trạng thái còn `progress` sau giờ kết thúc. Không yêu cầu sở hữu hoạt động. |
+| Cấu hình phiên trước khi hoạt động bắt đầu | `Manager` (`staff`) active sở hữu hoạt động | Hoạt động ở `published` hoặc `pending` và chưa tới giờ bắt đầu. |
 | Đăng ký/tự hủy/xác nhận điểm danh | End User `student` active | Đúng chủ thể, đăng ký, deadline, GPS/FaceIO proof |
 | Nộp/rút minh chứng | End User `student` active | Owner và `pending` |
 | Duyệt minh chứng | `Manager` active | Không tự duyệt, hồ sơ `pending` |
@@ -255,7 +257,7 @@ progress --end/valid early end--> pending_completed
 pending_completed --review/finalize--> completed    (terminal)
 ```
 
-- Publish cần `chi_tiet_hoat_dong` hợp lệ (start/end, địa điểm, tọa độ, kế hoạch), ít nhất một nhiệm vụ và đủ số lượng `leader` theo quyết định đã duyệt. **Số lượng leader/hoạt động chưa xác nhận nghiệp vụ** trước khi khóa guard.
+- Publish cần `chi_tiet_hoat_dong` hợp lệ (start/end, địa điểm, tọa độ), ít nhất một nhiệm vụ và đủ số lượng `leader` theo quyết định đã duyệt. **Số lượng leader/hoạt động chưa xác nhận nghiệp vụ** trước khi khóa guard.
 - Draft chỉ bắt buộc tên; không insert `chi_tiet_hoat_dong` nếu thiếu hai thời gian `NOT NULL`.
 - Sinh viên đăng ký/tự hủy chỉ khi `now < startOfLocalDay(D−1)` với D là ngày bắt đầu hoạt động, và trạng thái cho phép theo spec (`published`). Scheduler trễ không gia hạn.
 - Sửa start sau publish: **cả** `oldStart-now >= 48h` và `newStart-now >= 48h` theo thời lượng thực. Nhiệm vụ BTC bất biến; nếu lịch mới xung đột khoảng nhiệm vụ thì từ chối, không tự sửa nhiệm vụ.
@@ -582,7 +584,7 @@ Các mục UI bên dưới là **hợp đồng hành vi** của hệ thống; k�
 
 #### 14.3.1. UI-ACT-01 — Danh sách và chi tiết hoạt động
 
-**Chốt nghiệp vụ ngày 22/11/2026:** Khi lưu nháp, tối đa một Trưởng BTC và người đó phải là Staff active. Khi công bố, bắt buộc đúng một Trưởng BTC hợp lệ. Không nhận hoặc lập thời gian riêng cho nhiệm vụ mới; kiểm tra trùng theo lịch hoạt động, cột giờ nhiệm vụ cũ giữ nguyên. POST/PATCH hoạt động nhận `publish=true` để kiểm tra lịch, vị trí, kế hoạch và assignee rồi lưu nhiệm vụ, trạng thái và NOTI-03 trong cùng transaction. Staff sở hữu hoạt động có thể đánh dấu nhiệm vụ hoàn thành qua `POST /api/v1/activities/:id/tasks/:taskId/complete`. Trạng thái hiển thị nhị phân dùng trạng thái hiện có. Đặc tả này thay thế các điều kiện chặn công bố dựa trên AUTH-LEADER, LEADER-COUNT và TASK-TIME-NULL ở các phần cũ.
+**Chốt nghiệp vụ ngày 22/11/2026:** Khi lưu nháp, tối đa một Trưởng BTC và người đó phải là Staff active. Khi công bố, bắt buộc đúng một Trưởng BTC hợp lệ. Không nhận hoặc lập thời gian riêng cho nhiệm vụ mới; kiểm tra trùng theo lịch hoạt động, cột giờ nhiệm vụ cũ giữ nguyên. POST/PATCH hoạt động nhận `publish=true` để kiểm tra lịch, vị trí và assignee rồi lưu nhiệm vụ, trạng thái và NOTI-03 trong cùng transaction. Staff sở hữu hoạt động có thể đánh dấu nhiệm vụ hoàn thành qua `POST /api/v1/activities/:id/tasks/:taskId/complete`. Trạng thái hiển thị nhị phân dùng trạng thái hiện có. Đặc tả này thay thế các điều kiện chặn công bố dựa trên AUTH-LEADER, LEADER-COUNT và TASK-TIME-NULL ở các phần cũ.
 
 **Ghi chú và tệp:** `chi_tiet_hoat_dong.ghi_chu_dia_diem` là TEXT nullable, API dùng `locationNote`. Giới hạn ảnh là 10 MiB, kế hoạch giữ 5 MiB. Cờ `removeImage` và `removePlan` cập nhật tham chiếu trong transaction; chỉ dọn tệp cũ sau commit.
 
@@ -594,7 +596,7 @@ Các mục UI bên dưới là **hợp đồng hành vi** của hệ thống; k�
 
 **Xóa bản nháp:** `DELETE /api/v1/activities/:id` chỉ dành cho Quản lý sở hữu bản nháp. Backend khóa bản ghi và kiểm tra trạng thái, đề xuất, kế hoạch, đăng ký, thông báo, nhiệm vụ và phiên điểm danh trong transaction trước khi xóa. Giao diện yêu cầu xác nhận xóa cả phân công lưu trên thiết bị và chỉ dọn phân công của bản nháp sau khi API xác nhận xóa thành công.
 
-**Bổ sung quản lý hoạt động Staff:** Trang chủ chỉ lấy `published`, `pending`, `progress`. Bản nháp hỗ trợ tệp kế hoạch PDF/XLS/XLSX tối đa 5 MiB qua multipart `plan`, lưu khóa tại `ke_hoach_hoat_dong`; `GET /api/v1/activities/:id/plan` tải tệp cho Quản lý sở hữu. `removeImage` xóa tham chiếu ảnh khi lưu nháp và dọn tệp sau commit. Bản nháp có thể gửi `assignments` để kiểm tra tên, người phụ trách, thời gian và giới hạn Trưởng BTC trước khi lưu trên trình duyệt. Với hoạt động sở hữu ở `published` còn trước hạn ngừng đăng ký, Staff có thể sửa tên/mô tả qua `PATCH /api/v1/activities/:id/published-details` hoặc hủy với lý do qua `POST /api/v1/activities/:id/cancel`. Lưu thay đổi tên và hủy ghi thông báo cho đúng người nhận trong cùng transaction. Luồng này giữ nguyên phân công, đăng ký và lịch.
+**Bổ sung quản lý hoạt động Staff:** Trang chủ chỉ lấy `published`, `pending`, `progress`. Bản nháp hỗ trợ tệp kế hoạch PDF/XLS/XLSX tối đa 5 MiB qua multipart `plan`, lưu khóa tại `ke_hoach_hoat_dong`; `GET /api/v1/activities/:id/plan` tải tệp cho Quản lý sở hữu; `?preview=1` mở PDF nội tuyến. Ảnh và tệp kế hoạch là tùy chọn khi lưu nháp hoặc công bố. `removeImage` xóa tham chiếu ảnh khi lưu nháp và dọn tệp sau commit. Bản nháp có thể gửi `assignments` để kiểm tra tên, người phụ trách, thời gian và giới hạn Trưởng BTC trước khi lưu trên trình duyệt. Với hoạt động sở hữu ở `published` còn trước hạn ngừng đăng ký, Staff có thể sửa tên/mô tả qua `PATCH /api/v1/activities/:id/published-details` hoặc hủy với lý do qua `POST /api/v1/activities/:id/cancel`. Lưu thay đổi tên và hủy ghi thông báo cho đúng người nhận trong cùng transaction. Luồng này giữ nguyên phân công, đăng ký và lịch.
 
 **UI:** Public có danh sách hoạt động công khai, tìm theo tên, lọc theo giai đoạn/điều kiện phù hợp, card tên, thời gian, địa điểm, số chỗ còn lại (nếu giới hạn), trạng thái đăng ký và nút xem chi tiết. Quản lý có danh sách riêng gồm cả `draft`, toolbar `Tạo hoạt động`, `Nhập từ Excel/PDF`; lọc và tải thêm 10 thẻ khi cuộn, action theo trạng thái. Chi tiết gồm mô tả, lịch, địa điểm, GPS trên bản đồ nếu dữ liệu có, giới hạn, điểm, checkout bắt buộc, file kế hoạch, số đăng ký; BTC và danh sách nhiệm vụ **không công khai**.
 
@@ -626,7 +628,7 @@ Các mục UI bên dưới là **hợp đồng hành vi** của hệ thống; k�
 
 **Request mục tiêu (chưa thay cho OpenAPI contract):** `POST /api/v1/activities/:id/publish` với `{assignments:[{userId,taskName,description?,taskType,startAt?,endAt?},...]}`; server tự lấy activity từ DB và actor từ session. DTO phải đối chiếu với cột SQL (`ten_nhiem_vu`, `mo_ta_nhiem_vu`, `loai_nhiem_vu`, `thoi_gian_bat_dau`, `thoi_gian_ket_thuc`). Quy ước null thời gian nếu nghiệp vụ cho phép phải được validator thống nhất; việc chống overlap cho `NULL` không được suy diễn là không trùng.
 
-**Server-side (một transaction MySQL):** (1) validate cấu trúc request/size/ID, xác định tất cả assignee ID; (2) khóa `nguoi_dung` liên quan theo ID tăng dần, rồi khóa `hoat_dong`, `chi_tiet_hoat_dong` theo CON-01; (3) kiểm actor Manager active, activity vẫn `draft`, đầy đủ kế hoạch/lịch/địa điểm/coordinates, ít nhất một nhiệm vụ và đúng số/điều kiện leader theo policy được chốt; (4) kiểm assignee hiện hành, quyền `leader/member`, không trùng lịch `[start,end)` trên các hoạt động, không BTC+registration cùng activity, không duplicate nhiệm vụ trái BR; (5) insert toàn bộ assignments `assigned`, update activity thành `published`; (6) tạo **một NOTI-03 cho hoạt động công bố** với recipients distinct từ assignments, insert `thong_bao`/`nguoi_nhan_thong_bao` trong cùng `tx`; (7) commit. *Không* gửi NOTI-07/08. Nếu một khâu lỗi, rollback toàn bộ.
+**Server-side (một transaction MySQL):** (1) validate cấu trúc request/size/ID, xác định tất cả assignee ID; (2) khóa `nguoi_dung` liên quan theo ID tăng dần, rồi khóa `hoat_dong`, `chi_tiet_hoat_dong` theo CON-01; (3) kiểm actor Manager active, activity vẫn `draft`, đầy đủ lịch/địa điểm/coordinates, ít nhất một nhiệm vụ và đúng số/điều kiện leader theo policy được chốt; (4) kiểm assignee hiện hành, quyền `leader/member`, không trùng lịch `[start,end)` trên các hoạt động, không BTC+registration cùng activity, không duplicate nhiệm vụ trái BR; (5) insert toàn bộ assignments `assigned`, update activity thành `published`; (6) tạo **một NOTI-03 cho hoạt động công bố** với recipients distinct từ assignments, insert `thong_bao`/`nguoi_nhan_thong_bao` trong cùng `tx`; (7) commit. *Không* gửi NOTI-07/08. Nếu một khâu lỗi, rollback toàn bộ.
 
 **Biên/lỗi:** hai publish đồng thời cùng draft (một thành công); hai activity khác nhau publish cùng assignee trùng giờ (một bị từ chối); assignee bị khóa/đổi role giữa preview và commit; localStorage cũ sau publish; một người có nhiều nhiệm vụ chỉ nhận một recipient NOTI-03; HTTP response mất sau commit → GET trạng thái trước retry; DB deadlock → retry phần transaction an toàn; quá nhiều assignments/malformed dates; không đủ leader; email hay file upload không nằm trong publish transaction.
 
@@ -696,13 +698,15 @@ Các mục UI bên dưới là **hợp đồng hành vi** của hệ thống; k�
 
 #### 14.7.1. UI-ATT-01 — Màn điều hành phiên
 
-**UI:** hai tab `Check-in` và `Checkout`, mỗi tab có form thời gian bắt đầu/kết thúc, tọa độ phiên, bán kính GPS (30–300 m, default 100), trạng thái, đồng hồ server/countdown. Khung QR chỉ hiện khi session `open`, QR đổi sau 30s và hiển thị countdown. Nút `Mở`, `Chỉnh sửa`, `Dừng` + nút `Đóng` riêng góc QR khi open; thao tác chuyển trạng thái có modal xác nhận. Cho xem người đã điểm danh và sai lệch. Không có nút tạo QR cho sinh viên.
+**UI:** hai tab `Check-in` và `Checkout`, mỗi tab có form thời gian bắt đầu/kết thúc, bán kính GPS (30–300 m, default 100), trạng thái, đồng hồ server/countdown. Khung QR chỉ hiện khi session `open`, QR đổi sau 30s và hiển thị countdown. Nút `Mở`, `Chỉnh sửa`, `Dừng` + nút `Đóng` riêng góc QR khi open; thao tác chuyển trạng thái có modal xác nhận. Cho xem người đã điểm danh và sai lệch. Không có nút tạo QR cho sinh viên.
 
-**Server-side (TX-01):** operator guard (Manager/leader hợp lệ theo policy) và khóa actor→activity→detail; activity đã công bố, cấu hình GPS đầy đủ (`yeu_cau_gps=true` bắt buộc), max 1 phiên `check_in` và 1 `check_out`, ≥5 phút, không overlap. Check-in bắt đầu sớm nhất 2h trước activity start, kết thúc không quá activity end; Checkout bắt đầu không trước start, kết thúc không quá 2h sau end. Khi mở Checkout lần đầu, Check-in phải không còn khả năng mở và chuyển `locked` atomically. Phiên có `scheduled`, `open`, `closed`, `manually_closed`, `scheduled_reopen`, `locked`. Scheduler tự mở/đóng hợp lệ, backend kiểm hạn tuyệt đối dù scheduler trễ.
+**Server-side (TX-01):** operator guard (Manager/leader hợp lệ theo policy) và khóa actor→activity→detail; activity đã công bố, cấu hình GPS lấy tọa độ từ vị trí đã ghim của hoạt động (`yeu_cau_gps=true` bắt buộc), max 1 phiên `check_in` và 1 `check_out`, ≥5 phút, không overlap. Check-in bắt đầu sớm nhất 2h trước activity start, kết thúc không quá activity end; Checkout bắt đầu không trước start, kết thúc không quá 2h sau end. Khi mở Checkout lần đầu, Check-in phải không còn khả năng mở và chuyển `locked` atomically. Phiên có `scheduled`, `open`, `closed`, `manually_closed`, `scheduled_reopen`, `locked`. Scheduler tự mở/đóng hợp lệ, backend kiểm hạn tuyệt đối dù scheduler trễ.
 
 **Biên/lỗi:** hai operator tạo cùng loại phiên; 4m59s, giao nhau đúng boundary; phiên mở sát endAt, endAt đã qua; Checkout khi Check-in open/scheduled_reopen; scheduler race với bấm Mở/Đóng; incident/cancel khi QR còn hiển thị; tọa độ invalid; backend fail sau confirm UI.
 
 #### 14.7.2. UI-ATT-02 — Sinh viên quét QR và điểm danh
+
+Trong `development`, sinh viên đã đăng ký có thể thử riêng camera và GPS trong chi tiết hoạt động. Kiểm tra khuôn mặt dùng mẫu của chính tài khoản và adapter local hiện có; GPS dùng vị trí đã ghim và bán kính phiên đang mở hoặc phiên Check-in, mặc định 100 m. Các API kiểm thử chỉ trả kết quả xác thực, không cấp proof điểm danh và không lưu kết quả điểm danh.
 
 **UI:** từ camera/quét QR hoặc mở deep-link hợp lệ vào màn `Xác nhận điểm danh`; luôn có nút **Xác nhận**. Các bước biểu diễn rõ: QR hợp lệ, `Kiểm tra vị trí GPS`, `Xác thực FaceIO` mới, `Xác nhận`. Khi thiếu GPS và FaceIO hiển thị **hai cảnh báo đỏ**, thiếu một hiển thị **một cảnh báo đỏ**; nút vẫn nhìn thấy/có thể nhấn để hiện cảnh báo nhưng **không gửi confirm** khi còn thiếu. Sau khi đủ điều kiện và người dùng nhấn, chờ commit, hiển thị `Điểm danh thành công` cùng loại lượt. Nếu ngắt kết nối, query trạng thái trước khi thử lại.
 
@@ -1179,8 +1183,10 @@ Các route tại §11.1 là nguồn route theo module. Bảng dưới đây **qu
 | Proposals | `POST /api/v1/proposals/public`; `GET /api/v1/proposals` | Public form; Manager review list |
 | Proposals | `POST /api/v1/proposals/:id/approve`; `/reject`; `/create-activity` | Pending/approved state/one-linked-activity |
 | Registrations | `POST /api/v1/activities/:id/register`; `/unregister` | Student active, cutoff D−2, capacity, no BTC conflict |
-| Registrations | `GET /api/v1/registrations/me`; `GET /api/v1/activities/:id/registrations` | Self / Manager theo scope |
-| Attendance | `POST /api/v1/activities/:id/attendance-sessions` | Operator cấu hình session, loại, time/GPS |
+| Registrations | `GET /api/v1/registrations/me`; `GET /api/v1/activities/:id/registrations` | Self / Manager sở hữu hoạt động; danh sách theo trang và tổng số đăng ký |
+| Attendance | `POST /api/v1/activities/:id/attendance-sessions` | Operator cấu hình loại, khung giờ, bán kính GPS; tọa độ lấy từ vị trí ghim của hoạt động |
+| Attendance | `PATCH /api/v1/activities/:id/attendance-sessions` | Chỉnh khung giờ và bán kính GPS của phiên `scheduled` chưa tới giờ bắt đầu; kiểm tra phiên bản và trùng giờ trước khi lưu |
+| Attendance | `POST /api/v1/activities/:id/attendance-sessions/cancel` | Hủy cấu hình phiên `scheduled` chưa tới giờ bắt đầu và chưa có kết quả điểm danh; kiểm tra phiên bản trước khi xóa bản ghi phiên |
 | Attendance | `POST /api/v1/attendance-sessions/:id/open`; `/close`; `/stop`; `/reopen` | Transition session và lock checkout policy |
 | Attendance | `GET /api/v1/attendance-sessions/:id/qr` | Chỉ operator, session open, QR HMAC 30s |
 | Attendance | `POST /api/v1/attendance/prepare`; `/gps-proof`; `/face-proof`; `/confirm` | QR/GPS/FaceIO proof một lần; confirm phải do student click |

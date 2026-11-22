@@ -14,7 +14,7 @@ async function editor(page: Page) {
   await page.getByRole('button', { name: 'Lịch và địa điểm', exact: true }).click();
 }
 
-test('address input opens and pans the real Leaflet map, alternative result controls pinned coordinates', async ({ page }) => {
+test('address suggestions move the map and selecting a result saves its address and coordinates together', async ({ page }) => {
   const queries: string[] = [];
   await page.route(endpoint, (route) => {
     queries.push(new URL(route.request().url()).searchParams.get('q')!);
@@ -31,27 +31,27 @@ test('address input opens and pans the real Leaflet map, alternative result cont
   await expect(pin).toBeEnabled();
   await page.route('**/api/backend/activities', (route) => route.fulfill({ status: 503, json: { message: 'Dịch vụ tạm thời không khả dụng.' } }));
   const unpinned = page.waitForRequest((request) => request.method() === 'POST' && request.url().endsWith('/api/backend/activities'));
-  await page.getByRole('button', { name: 'Lưu nháp', exact: true }).click();
+  await page.getByRole('button', { name: 'Nháp', exact: true }).click();
   expect((await unpinned).postDataJSON().latitude).toBeNull();
-  await expect(page.getByRole('button', { name: 'Lưu nháp', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Nháp', exact: true })).toBeEnabled();
   // The first suggested result automatically moved the map before any result button was clicked.
   await pin.click();
   const first = page.waitForRequest((request) => request.method() === 'POST' && request.url().endsWith('/api/backend/activities'));
-  await page.getByRole('button', { name: 'Lưu nháp', exact: true }).click();
+  await page.getByRole('button', { name: 'Nháp', exact: true }).click();
   const firstPoint = (await first).postDataJSON();
   expect(firstPoint.latitude).toBeCloseTo(16.075, 6); expect(firstPoint.longitude).toBeCloseTo(108.18, 6);
-  await expect(page.getByRole('button', { name: 'Lưu nháp', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Nháp', exact: true })).toBeEnabled();
   await address.fill('Cơ sở khác, Đà Nẵng');
   await results.getByRole('button', { name: /Cơ sở hai/ }).focus();
   await page.keyboard.press('Enter');
   await expect(address).toHaveValue('Cơ sở hai, Đà Nẵng, Việt Nam');
   await expect(results.getByRole('button', { name: /Cơ sở hai/ })).toHaveAttribute('aria-pressed', 'true');
-  await pin.click();
   const second = page.waitForRequest((request) => request.method() === 'POST' && request.url().endsWith('/api/backend/activities'));
-  await page.getByRole('button', { name: 'Lưu nháp', exact: true }).click();
+  await page.getByRole('button', { name: 'Nháp', exact: true }).click();
   const secondPoint = (await second).postDataJSON();
   expect(secondPoint.location).toBe('Cơ sở hai, Đà Nẵng, Việt Nam');
   expect(secondPoint.latitude).toBeCloseTo(16.04, 6); expect(secondPoint.longitude).toBeCloseTo(108.24, 6);
+  expect(secondPoint.locationNote).toBeNull();
 });
 
 test('empty or invalid coordinates never become a suggested position', async ({ page }) => {

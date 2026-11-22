@@ -6,7 +6,7 @@ import { Icon } from './icon';
 import { searchPlaces, type GeocodedPlace } from '@/lib/geocoding';
 
 type Point = { lat: number; lng: number };
-type Props = { latitude: number | null; longitude: number | null; disabled: boolean; searchQuery: string; onSelect: (label: string) => void; onChange: (point: Point | null) => void };
+type Props = { latitude: number | null; longitude: number | null; disabled: boolean; searchQuery: string; onSelect: (place: GeocodedPlace) => void; onChange: (point: Point | null) => void };
 const tileUrl = process.env.NEXT_PUBLIC_MAP_TILE_URL?.trim() || 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
 const attribution = process.env.NEXT_PUBLIC_MAP_TILE_ATTRIBUTION?.trim() || '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
 const validPoint = (lat: unknown, lng: unknown): boolean => typeof lat === 'number' && typeof lng === 'number' && Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
@@ -34,7 +34,7 @@ export function LocationPicker(props: Props) {
     {query.length > 200 && <p role="alert">Địa chỉ tìm kiếm tối đa 200 ký tự. Bạn có thể chọn trực tiếp trên bản đồ.</p>}
     {searching && result?.error && <p role="alert">{result.error}</p>}
     {searching && result && !result.error && !result.places.length && <p role="status">Không tìm thấy địa điểm. Thêm quận, tỉnh/thành hoặc chọn trực tiếp trên bản đồ.</p>}
-    {searching && !!result?.places.length && <><p className="field-hint">Địa điểm gợi ý: {result.selected?.label}. Nhấn Ghim vị trí để xác nhận tọa độ.</p><ul className="location-results" aria-label="Địa điểm tìm thấy">{result.places.map((place) => <li key={`${place.lat}:${place.lng}:${place.label}`}><button type="button" aria-pressed={result.selected === place} onClick={() => { setLookup({ ...result, selected: place }); props.onSelect(place.label); }}>{place.label}</button></li>)}</ul></>}
+    {searching && !!result?.places.length && <><p className="field-hint">Chọn một địa điểm để ghim ngay, hoặc nhấn Ghim vị trí để dùng điểm giữa bản đồ.</p><ul className="location-results" aria-label="Địa điểm tìm thấy">{result.places.map((place) => <li key={`${place.lat}:${place.lng}:${place.label}`}><button type="button" aria-pressed={selected && props.latitude === place.lat && props.longitude === place.lng} onClick={() => { setLookup({ ...result, selected: place }); props.onSelect(place); }}>{place.label}</button></li>)}</ul></>}
     {searching && <p className="field-hint">Tìm địa điểm: <a href="https://photon.komoot.io/" target="_blank" rel="noreferrer">Photon</a> · OpenStreetMap</p>}
     {!open && !selected && !searching && <button type="button" className="button button-outline" disabled={props.disabled} onClick={() => setOpen(true)}><Icon name="location" />Chọn vị trí trên bản đồ</button>}
     {(open || selected || searching) && <MapCanvas {...props} target={searching ? result?.selected : undefined} />}

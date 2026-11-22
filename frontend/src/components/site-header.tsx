@@ -24,7 +24,7 @@ export function SiteHeader() {
   ));
   const actions = <>
     {!user && status === 'ready' && <Link href="/proposals" className="button button-outline" aria-current={pathname === '/proposals' ? 'page' : undefined} onClick={() => dialog.current?.close()}>Đề xuất hoạt động</Link>}
-    {user ? <div className="signed-in-actions"><NotificationBell /><AccountMenu onNavigate={() => dialog.current?.close()} /></div> : status === 'ready' && <Link href="/login" className="button button-primary" aria-current={pathname === '/login' ? 'page' : undefined} onClick={() => dialog.current?.close()}>Đăng nhập</Link>}
+    {user ? <div className="signed-in-actions"><NotificationBell key={user.id} /><AccountMenu onNavigate={() => dialog.current?.close()} /></div> : status === 'ready' && <Link href="/login" className="button button-primary" aria-current={pathname === '/login' ? 'page' : undefined} onClick={() => dialog.current?.close()}>Đăng nhập</Link>}
   </>;
 
   return <>

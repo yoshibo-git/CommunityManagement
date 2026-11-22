@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Patch, Query, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { IsOptional, IsString, Matches, MaxLength, ValidateIf } from 'class-validator';
 import { AuthRequest, SessionGuard } from '../auth/auth.controller';
 import { AuthService } from '../auth/auth.service';
@@ -31,7 +31,12 @@ export class SystemController {
     return this.workspace.updatePhone(request.principal, body.phone);
   }
   @Get('notifications') @UseGuards(SessionGuard)
-  async notifications(@Req() request: AuthRequest) { return { items: await this.workspace.notifications(request.principal.id) }; }
+  notifications(@Req() request: AuthRequest) { return this.workspace.notifications(request.principal.id); }
+  @Post('notifications/read-all') @UseGuards(SessionGuard)
+  markNotificationsRead(@Req() request: AuthRequest) {
+    this.auth.assertOrigin(request);
+    return this.workspace.markNotificationsRead(request.principal);
+  }
   @Get('posts/public')
   feed(@Query() query: FeedQuery) { return this.content.feed(query.search, query.cursor); }
   @Get('activities')

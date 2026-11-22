@@ -243,6 +243,22 @@ export class AuthService implements OnModuleDestroy {
     const user = await tx.nguoi_dung.findUnique({ where: { id_nguoi_dung: principal.id }, include: { vai_tro: true, thong_tin_sinh_trac: true } });
     if (!user || user.trang_thai !== 'active' || this.fingerprint(user) !== principal.sessionProof) throw new UnauthorizedException();
     if (user.vai_tro.ten_vai_tro !== role) throw new ForbiddenException();
+    return user;
+  }
+
+  async verifyAttendanceTestFace(principal: Principal, image: Buffer) {
+    if (process.env.NODE_ENV !== 'development' || process.env.FACE_ENROLLMENT_DEMO !== 'true' ||
+      principal.role !== 'user' || principal.type !== 'student') throw new ForbiddenException();
+    const user = await this.user(principal.id);
+    if (!user || user.trang_thai !== 'active' || this.fingerprint(user) !== principal.sessionProof) throw new UnauthorizedException();
+    const saved = user.thong_tin_sinh_trac;
+    if (!saved?.mau_khuon_mat) throw new BadRequestException({ code: 'FACE_NOT_ENROLLED', message: 'Tài khoản chưa đăng ký khuôn mặt.' });
+    if (!await matchesFaceTemplate(image, principal.id, saved.id_khuon_mat, saved.mau_khuon_mat)) {
+      throw new BadRequestException({ code: 'FACE_NOT_MATCHED', message: 'Khuôn mặt không khớp. Vui lòng chụp lại.' });
+    }
+    const current = await this.user(principal.id);
+    if (!current || current.trang_thai !== 'active' || this.fingerprint(current) !== principal.sessionProof) throw new UnauthorizedException();
+    return { verified: true };
   }
 
   async onModuleDestroy() { if (this.client?.isOpen) await this.client.close(); }
