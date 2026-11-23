@@ -7,7 +7,7 @@ type RegistrationList = {
   items: { username: string; name: string; faculty: string | null; checkIn: boolean; checkOut: boolean }[];
 };
 
-export function ActivityRegistrationList({ activityId, requiresCheckout }: { activityId: number; requiresCheckout: boolean }) {
+export function ActivityRegistrationList({ activityId }: { activityId: number }) {
   const [page, setPage] = useState(1);
   const [result, setResult] = useState<RegistrationList>();
   const [loading, setLoading] = useState(true);
@@ -43,7 +43,7 @@ export function ActivityRegistrationList({ activityId, requiresCheckout }: { act
         {!loading && !failed && result?.items.map((item) => <tr key={item.username}>
           <td>{item.username}</td><td>{item.name}</td><td>{item.faculty ?? 'Chưa phân khoa'}</td>
           <td>{item.checkIn ? 'Có mặt' : 'Chưa ghi nhận'}</td>
-          <td>{item.checkOut ? 'Có mặt' : requiresCheckout ? 'Chưa ghi nhận' : 'Không bắt buộc'}</td>
+          <td>{item.checkOut ? 'Có mặt' : 'Chưa ghi nhận'}</td>
         </tr>)}
         {(loading || failed || !result?.items.length) && <tr><td colSpan={5}>
           {loading ? <span role="status">Đang tải danh sách đăng ký…</span>

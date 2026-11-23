@@ -4,13 +4,15 @@ export type SystemActivity = {
   id: number; name: string; status: string; ownerId?: number; description: string | null; startAt: string | null; endAt: string | null;
   location: string | null; requiresCheckout: boolean; capacity: number | null; registrations: number; points: number;
   registrationStatus: string | null; awardedPoints: number;
-  sessions: { type: string; status: string; startAt: string; endAt: string; radius?: number | null; revision?: string }[];
+  attendanceLocation?: { latitude: number; longitude: number };
+  sessions: { id: number; type: string; status: string; startAt: string; endAt: string; radius?: number | null; revision?: string; attended?: boolean }[];
   tasks: { id: number; name: string; status: string; startAt: string | null; endAt: string | null }[];
   assignments?: { id: number; name: string; type: string | null; assignee: string; status?: string }[];
 };
 
 export type WorkspaceData = {
   serverTime: string;
+  lateRegistrationTesting?: boolean;
   user: { id: number; name: string; username: string; email: string; phone: string | null; faculty: string; role: 'user' | 'staff' | 'admin'; type: string | null };
   accounts: { id_nguoi_dung: number; ten_dang_nhap: string; ho_ten: string; email: string; trang_thai: string; vai_tro: { ten_vai_tro: string } }[];
   activities: SystemActivity[];
@@ -34,15 +36,41 @@ export const workspaceViews = {
 
 export type WorkspaceView = keyof typeof workspaceViews;
 
-export function userActivityGroup(activity: SystemActivity) {
-  if (activity.status === 'published' || activity.status === 'pending') return 'registration';
-  if (activity.status === 'progress' && activity.registrationStatus === 'registered') return 'attendance';
+export function canRegisterLate(activity: SystemActivity, now: number, testing?: boolean) {
+  return !!testing && ['published', 'pending', 'progress'].includes(activity.status) && now < Date.parse(activity.endAt ?? '');
+}
+
+export function canRegisterByDeadline(activity: SystemActivity, now: number) {
+  const day = 86400000;
+  const offset = 7 * 3600000;
+  const start = Date.parse(activity.startAt ?? '');
+  return activity.status === 'published' && now < (Math.floor((start + offset) / day) - 1) * day - offset;
+}
+
+export function canRegisterForActivity(activity: SystemActivity, now: number, lateRegistration = false) {
+  return !activity.registrationStatus && !activity.tasks.length &&
+    (activity.capacity === null || activity.registrations < activity.capacity) &&
+    (lateRegistration || canRegisterByDeadline(activity, now));
+}
+
+export function userActivityGroup(activity: SystemActivity, now: number, lateRegistration = false) {
+  if (activity.registrationStatus === 'registered') {
+    if (hasOpenAttendanceSession(activity, now)) return 'attendance';
+    if (activity.status === 'pending' || canRegisterByDeadline(activity, now) ||
+      (activity.status === 'published' && lateRegistration)) return 'registration';
+  }
+  if (activity.status !== 'pending' && canRegisterForActivity(activity, now, lateRegistration)) return 'registration';
   return null;
 }
 
-export function hasOpenAttendanceSession(activity: SystemActivity, serverTime: string) {
-  const now = Date.parse(serverTime);
-  return activity.sessions.some((session) => session.status === 'open' &&
+export function isStaffAttendanceActivity(activity: SystemActivity) {
+  return activity.status === 'progress' || activity.status === 'pending_issues';
+}
+
+export function hasOpenAttendanceSession(activity: SystemActivity, now: number) {
+  return ['published', 'pending', 'progress', 'pending_completed'].includes(activity.status) &&
+    activity.sessions.some((session) => session.status === 'open' &&
+    (activity.status !== 'pending_completed' || session.type === 'check_out') &&
     Date.parse(session.startAt) <= now && now < Date.parse(session.endAt));
 }
 

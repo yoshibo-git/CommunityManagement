@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { beforeRegistrationDeadline } from '../../common/registration-deadline';
+import { beforeRegistrationDeadline, lateRegistrationTestingEnabled } from '../../common/registration-deadline';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuthService, Principal } from '../auth/auth.service';
 
@@ -82,13 +82,17 @@ export class RegistrationsService {
           trang_thai: true, gioi_han_dang_ky: true,
           chi_tiet_hoat_dong: { select: {
             thoi_gian_bat_dau: true,
+            thoi_gian_ket_thuc: true,
             phan_cong_nhiem_vu: { where: { id_nguoi_dung: principal.id }, select: { id_phan_cong: true }, take: 1 },
           } },
         },
       });
       if (!activity) throw new NotFoundException();
       const detail = activity.chi_tiet_hoat_dong;
-      if (activity.trang_thai !== 'published' || !detail) {
+      const now = Date.now();
+      const lateRegistration = lateRegistrationTestingEnabled() && !!detail && now < detail.thoi_gian_ket_thuc.getTime() &&
+        ['published', 'pending', 'progress'].includes(activity.trang_thai);
+      if (!detail || (activity.trang_thai !== 'published' && !lateRegistration)) {
         throw new ConflictException({ code: 'STATE_CONFLICT', message: 'Hoạt động đã đóng đăng ký hoặc chưa mở đăng ký.' });
       }
       if (detail.phan_cong_nhiem_vu.length) throw new ForbiddenException();
@@ -101,7 +105,7 @@ export class RegistrationsService {
         await tx.dang_ky_hoat_dong.count({ where: { id_hoat_dong: activityId } }) >= activity.gioi_han_dang_ky) {
         throw new ConflictException({ code: 'CAPACITY_FULL', message: 'Hoạt động đã hết chỗ đăng ký.' });
       }
-      if (!beforeRegistrationDeadline(detail.thoi_gian_bat_dau)) {
+      if (!lateRegistration && !beforeRegistrationDeadline(detail.thoi_gian_bat_dau, now)) {
         throw new ConflictException({ code: 'DEADLINE_PASSED', message: 'Hoạt động đã hết thời gian đăng ký.' });
       }
       const created = await tx.dang_ky_hoat_dong.create({

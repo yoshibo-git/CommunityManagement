@@ -1,17 +1,22 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ActivityBackLink } from './activity-back-link';
+import { AttendanceConfiguration } from './attendance-configuration';
 import { SelectField } from './select-field';
 import { ActivityImageDialog } from './activity-media';
 import { LocationPicker } from './location-picker';
 import { useToast } from './toast';
 import { assignmentKey, readAssignments, type Assignment } from '@/lib/activity-draft';
+import type { SystemActivity } from '@/lib/workspace';
 
 type Draft = { id?: number; status: string; editable: boolean; revision?: string; imageUrl?: string | null; imageName?: string | null; planUrl?: string | null; planName?: string | null; locationNote?: string | null; name: string; description: string | null; startAt: string | null; endAt: string | null; location: string | null; latitude: number | null; longitude: number | null; capacity: number | null; points: number; requiresCheckout: boolean };
 const empty: Draft = { status: 'draft', editable: true, name: '', description: '', startAt: null, endAt: null, location: '', latitude: null, longitude: null, capacity: null, points: 0, requiresCheckout: false };
 const localTime = (value: string | null) => value ? new Date(Date.parse(value) + 7 * 3600000).toISOString().slice(0, 16) : '';
+const attendanceTypes = [['check_in', 'Check-in'], ['check_out', 'Check-out']] as const;
+const emptySession = { start: '', end: '', radius: '100' };
+type AttendanceType = (typeof attendanceTypes)[number][0];
 const utcTime = (value: string) => value ? new Date(`${value}+07:00`).toISOString() : null;
 
 async function readDraft(id: number | null, signal?: AbortSignal): Promise<Draft> {
@@ -20,11 +25,15 @@ async function readDraft(id: number | null, signal?: AbortSignal): Promise<Draft
   if (!response.ok) throw new Error('Không thể tải hoạt động hoặc bạn không có quyền truy cập.');
   return response.json();
 }
-export function ActivityEditor({ actorId, id }: { actorId: number; id: number | null }) {
+export function ActivityEditor({ actorId, id, confirmPublish = false, openConfiguration = false, savedActivity, serverTime }: {
+  actorId: number; id: number | null; confirmPublish?: boolean; openConfiguration?: boolean; savedActivity?: SystemActivity; serverTime: string;
+}) {
   const router = useRouter();
+  const formId = useId();
   const toast = useToast();
   const [draft, setDraft] = useState<Draft | null>(null);
-  const [tab, setTab] = useState('information');
+  const [tab, setTab] = useState(openConfiguration ? 'configuration' : 'information');
+  const [attendanceFields, setAttendanceFields] = useState({ check_in: emptySession, check_out: emptySession });
   const [assignments, setAssignments] = useState<Assignment[]>([]);
   const [accounts, setAccounts] = useState<{ id_nguoi_dung: number; ten_dang_nhap: string; ho_ten: string }[]>([]);
   const [leaders, setLeaders] = useState<typeof accounts>([]);
@@ -34,7 +43,6 @@ export function ActivityEditor({ actorId, id }: { actorId: number; id: number | 
   const [locationSearch, setLocationSearch] = useState('');
   const [error, setError] = useState('');
   const [lookupError, setLookupError] = useState('');
-  const [message, setMessage] = useState('');
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [pointsInput, setPointsInput] = useState('0');
@@ -57,7 +65,11 @@ export function ActivityEditor({ actorId, id }: { actorId: number; id: number | 
   const [storageConflict, setStorageConflict] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const ready = draft !== null;
+  const editable = draft?.editable === true;
   useEffect(() => { if (ready) heading.current?.focus({ preventScroll: true }); }, [ready, id]);
+  useEffect(() => {
+    if (confirmPublish && editable && !storageConflict) publishDialog.current?.showModal();
+  }, [confirmPublish, editable, storageConflict]);
   useEffect(() => {
     const controller = new AbortController();
     void readDraft(id, controller.signal).then((data) => {
@@ -123,8 +135,42 @@ export function ActivityEditor({ actorId, id }: { actorId: number; id: number | 
     localStorage.setItem(assignmentKey(actorId, activityId), JSON.stringify({ v: 1, assignments }));
     setAssignmentDirty(false);
   }
-  function change(field: keyof Draft, value: Draft[keyof Draft]) { setDraft((current) => current ? { ...current, [field]: value } : current); setDirty(true); setMessage(''); }
+  function change(field: keyof Draft, value: Draft[keyof Draft]) { setDraft((current) => current ? { ...current, [field]: value } : current); setDirty(true); }
   function changeAssignment(index: number, field: keyof Assignment, value: string) { setAssignments((current) => current.map((row, i) => i === index ? { ...row, [field]: value } : row)); setAssignmentDirty(true); }
+
+  function changeAttendance(type: AttendanceType, field: keyof typeof emptySession, value: string) {
+    setAttendanceFields((current) => ({ ...current, [type]: { ...current[type], [field]: value } }));
+    setDirty(true);
+  }
+
+  function readAttendanceSessions() {
+    const sessions = [];
+    for (const [type, label] of attendanceTypes) {
+      const { start, end, radius: radiusInput } = attendanceFields[type];
+      if (!start && !end) continue;
+      const radius = Number(radiusInput);
+      const startAt = Date.parse(`${start}+07:00`);
+      const endAt = Date.parse(`${end}+07:00`);
+      if (!Number.isFinite(startAt) || !Number.isFinite(endAt) || !Number.isInteger(radius) || radius < 30 || radius > 1000) {
+        setTab('configuration');
+        toast('error', `Nhập đủ giờ bắt đầu, giờ kết thúc và bán kính từ 30 đến 1.000 m cho phiên ${label}.`);
+        return null;
+      }
+      if (endAt - startAt < 5 * 60 * 1000) {
+        setTab('configuration');
+        toast('error', `Phiên ${label} phải kéo dài ít nhất 5 phút.`);
+        return null;
+      }
+      sessions.push({ type, startAt: new Date(startAt).toISOString(), endAt: new Date(endAt).toISOString(), radius });
+    }
+    const [first, second] = sessions;
+    if (second && first.startAt < second.endAt && second.startAt < first.endAt) {
+      setTab('configuration');
+      toast('error', 'Khung giờ Check-in và Check-out không được trùng nhau.');
+      return null;
+    }
+    return sessions;
+  }
 
   async function save(publish = false) {
     if (!draft || !draft.editable || saving || storageConflict) return;
@@ -145,11 +191,14 @@ export function ActivityEditor({ actorId, id }: { actorId: number; id: number | 
       toast('error', 'Điểm hoạt động phải là số nguyên không âm hợp lệ.');
       return;
     }
-    setSaving(true); setError(''); setMessage('');
+    const attendanceSessions = draft.id ? [] : readAttendanceSessions();
+    if (!attendanceSessions) return;
+    setSaving(true); setError('');
     try {
       const { name, description, startAt, endAt, location, locationNote, latitude, longitude, capacity, requiresCheckout } = draft;
       const payload = JSON.stringify({ name, description: description?.trim() || null, startAt, endAt, location, locationNote: locationNote?.trim() || null, latitude, longitude, capacity, points, requiresCheckout,
         assignments: assignments.map((row) => ({ name: row.name, userId: Number(row.userId), type: row.type, description: row.description })),
+        ...(attendanceSessions.length > 0 && { attendanceSessions }),
         ...(removeImage && { removeImage }), ...(removePlan && { removePlan }), ...(publish && { publish }), ...(draft.id ? { revision: draft.revision } : {}) });
       const form = new FormData();
       if (image || plan) {
@@ -170,19 +219,24 @@ export function ActivityEditor({ actorId, id }: { actorId: number; id: number | 
       if (publish) {
         try { localStorage.removeItem(assignmentKey(actorId, draft.id)); } catch { /* Publishing is already committed. */ }
         toast('success', 'Đã công bố hoạt động.');
-        router.replace(`/system?view=published&activity=${result.id}`);
+        router.replace(draft.id ? `/system?view=published&activity=${result.id}` : '/system?view=activities&group=upcoming');
         router.refresh();
         return;
       }
       toast('success', image || plan ? 'Đã lưu bản nháp và tải tệp lên.' : 'Đã lưu hoạt động nháp.');
+      try {
+        storeAssignments(result.id);
+        if (!draft.id) {
+          localStorage.removeItem(assignmentKey(actorId));
+          router.replace('/system?view=activities');
+          return;
+        }
+      } catch { toast('warning', 'Hoạt động đã được lưu. Hãy giữ trang này và chọn Nháp để thử lưu lại phân công.'); }
       const saved = await readDraft(result.id);
       setDraft(saved); setPointsInput(String(saved.points)); setDirty(false); clearImageSelection();
       setRemoveImage(false); setRemovePlan(false); setPlan(null);
       if (planInput.current) planInput.current.value = '';
-      try {
-        storeAssignments(result.id);
-        if (!draft.id) { localStorage.removeItem(assignmentKey(actorId)); router.replace(`/system?view=activities&editor=${result.id}`); }
-      } catch { toast('warning', 'Hoạt động đã được lưu. Hãy giữ trang này và chọn Nháp để thử lưu lại phân công.'); }
+      if (draft.id) router.refresh();
     } catch { toast('error', 'Không thể tải phản hồi từ dịch vụ. Vui lòng kiểm tra trạng thái hoạt động trước khi lưu lại.'); }
     finally { setSaving(false); }
   }
@@ -211,7 +265,16 @@ export function ActivityEditor({ actorId, id }: { actorId: number; id: number | 
       </div>
     </dialog>
     {!draft.editable && <p className="service-notice">Hoạt động đã công bố chỉ được xem trong giai đoạn này. Phân công đã công bố không được chỉnh sửa.</p>}
-    <div className="workspace-tabs" role="group" aria-label="Nội dung hoạt động">{[['information', 'Thông tin chung'], ['schedule', 'Lịch và địa điểm'], ['assignments', 'Phân công']].map(([value, label]) => <button type="button" className="button button-outline" key={value} aria-pressed={tab === value} onClick={() => setTab(value)}>{label}</button>)}</div>
+    <div className="staff-activity-detail-toolbar">
+      <div className="evidence-tabs" role="group" aria-label="Nội dung hoạt động">{[['information', 'Tổng quan'], ['schedule', 'Lịch và địa điểm'], ['assignments', 'Phân công'], ...(draft.editable ? [['configuration', 'Điểm danh']] : [])].map(([value, label]) => <button type="button" className="button button-outline" key={value} aria-pressed={tab === value} onClick={() => setTab(value)}>{label}</button>)}</div>
+      {(tab !== 'configuration' || !draft.id) && <div className="activity-card-actions staff-activity-detail-actions">
+        <button className="button button-primary" type="submit" form={formId} disabled={disabled}>{saving ? 'Đang lưu…' : 'Nháp'}</button>
+        <button className="button button-outline" type="button" disabled={disabled} onClick={() => {
+          if (assignments.filter(({ type }) => type === 'leader').length !== 1) toast('error', 'Chọn đúng một Trưởng BTC trước khi công bố.');
+          else publishDialog.current?.showModal();
+        }}>Công bố</button>
+      </div>}
+    </div>
     <dialog ref={removeDialog} className="surface face-guide" aria-labelledby="remove-activity-file-title">
       <h2 id="remove-activity-file-title">{removeFile === 'image' ? 'Gỡ ảnh minh họa?' : 'Gỡ tệp kế hoạch?'}</h2>
       <p>Tệp đã lưu sẽ được gỡ sau khi bạn lưu thay đổi.</p>
@@ -229,19 +292,35 @@ export function ActivityEditor({ actorId, id }: { actorId: number; id: number | 
       <p>Hoạt động sẽ mở đăng ký và người phụ trách sẽ nhận được thông báo phân công.</p>
       <div className="face-guide-actions">
         <button type="button" className="button button-outline" onClick={() => publishDialog.current?.close()}>Tiếp tục chỉnh sửa</button>
-        <button type="button" className="button button-primary" onClick={() => { publishDialog.current?.close(); void save(true); }}>Xác nhận công bố</button>
+        <button type="button" className="button button-primary" disabled={disabled} onClick={() => { publishDialog.current?.close(); void save(true); }}>Xác nhận công bố</button>
       </div>
     </dialog>
     <ActivityImageDialog src={previewImage} dialog={imageDialog} label="Xem trước ảnh trong biểu mẫu" />
-    <form noValidate onSubmit={(event) => { event.preventDefault(); void save(); }}>
-      <div className="activity-editor-heading">
-        <h2>{tab === 'schedule' ? 'Lịch và địa điểm' : tab === 'assignments' ? 'Phân công' : 'Thông tin chung'}</h2>
-      <div className="activity-card-actions activity-editor-buttons"><button className="button button-primary" type="submit" disabled={disabled}>{saving ? 'Đang lưu…' : 'Nháp'}</button><button className="button button-outline" type="button" disabled={disabled} onClick={() => {
-        if (assignments.filter(({ type }) => type === 'leader').length !== 1) toast('error', 'Chọn đúng một Trưởng BTC trước khi công bố.');
-        else publishDialog.current?.showModal();
-      }}>Công bố</button></div>
-      </div>
+    {tab === 'configuration' && draft.editable && draft.id && (savedActivity?.status === 'draft' && savedActivity.startAt
+      ? <AttendanceConfiguration activity={savedActivity} serverTime={serverTime} />
+      : <section className="surface workspace-empty">
+        <h2>Cấu hình phiên điểm danh</h2>
+        <p>Lưu bản nháp có lịch và vị trí đã ghim để cấu hình phiên.</p>
+        <button type="button" className="button button-primary" disabled={disabled} onClick={() => void save()}>{saving ? 'Đang lưu…' : 'Lưu bản nháp'}</button>
+      </section>)}
+    <form id={formId} hidden={tab === 'configuration' && !!draft.id} noValidate onSubmit={(event) => { event.preventDefault(); void save(); }}>
       <fieldset disabled={disabled} className="surface editor-fields">
+        <div className="activity-detail-section-heading">
+          <h2>{tab === 'configuration' ? 'Cấu hình phiên điểm danh' : tab === 'schedule' ? 'Lịch và địa điểm' : tab === 'assignments' ? 'Phân công' : 'Thông tin chung'}</h2>
+        </div>
+        {!draft.id && <div className="editor-grid" hidden={tab !== 'configuration'}>
+          {attendanceTypes.map(([type, label]) => <div key={type}><fieldset className="ongoing-activity-fields">
+            <legend>{label}</legend>
+            <label className="field">Bắt đầu<input type="datetime-local" value={attendanceFields[type].start} onChange={(event) => changeAttendance(type, 'start', event.target.value)} /></label>
+            <label className="field">Kết thúc<input type="datetime-local" value={attendanceFields[type].end} onChange={(event) => changeAttendance(type, 'end', event.target.value)} /></label>
+            <label className="field">Bán kính GPS (m)<input type="number" min="30" max="1000" value={attendanceFields[type].radius} onChange={(event) => changeAttendance(type, 'radius', event.target.value)} /></label>
+          </fieldset></div>)}
+          <div className="face-guide-actions full-width">
+            <button type="button" className="button button-primary" onClick={() => {
+              if (readAttendanceSessions()) toast('success', 'Đã lưu cấu hình trong biểu mẫu.');
+            }}>Lưu</button>
+          </div>
+        </div>}
         <div hidden={tab !== 'information'} className="editor-grid">
           <div className="field full-width"><label htmlFor="activity-name">Tên hoạt động</label><input id="activity-name" value={draft.name} required maxLength={255} onChange={(event) => change('name', event.target.value)} /></div>
           <div className="field full-width"><label htmlFor="activity-description">Mô tả</label><textarea id="activity-description" rows={4} value={draft.description ?? ''} maxLength={10000} onChange={(event) => change('description', event.target.value)} /></div>
@@ -301,15 +380,14 @@ export function ActivityEditor({ actorId, id }: { actorId: number; id: number | 
         <div hidden={tab !== 'schedule'} className="editor-grid">
           <div className="field"><label htmlFor="activity-start">Bắt đầu</label><input id="activity-start" type="datetime-local" value={localTime(draft.startAt)} onChange={(event) => change('startAt', utcTime(event.target.value))} /></div>
           <div className="field"><label htmlFor="activity-end">Kết thúc</label><input id="activity-end" type="datetime-local" value={localTime(draft.endAt)} onChange={(event) => change('endAt', utcTime(event.target.value))} /></div>
-          <div className="field full-width"><label htmlFor="activity-location">Địa điểm</label><input id="activity-location" maxLength={2000} value={draft.location ?? ''} onChange={(event) => { const location = event.target.value; setDraft((current) => current ? { ...current, location, latitude: null, longitude: null } : current); setLocationSearch(location); setDirty(true); setMessage('Địa điểm đã thay đổi. Ghim lại vị trí trước khi lưu tọa độ.'); }} /><p className="field-hint">Nhập địa chỉ kèm tỉnh/thành để bản đồ tự tìm vị trí.</p></div>
+          <div className="field full-width"><label htmlFor="activity-location">Địa điểm</label><input id="activity-location" maxLength={2000} value={draft.location ?? ''} onChange={(event) => { const location = event.target.value; setDraft((current) => current ? { ...current, location, latitude: null, longitude: null } : current); setLocationSearch(location); setDirty(true); }} /><p className="field-hint">Nhập địa chỉ kèm tỉnh/thành để bản đồ tự tìm vị trí.</p></div>
           <div className="field full-width"><label htmlFor="activity-location-note">Ghi chú địa điểm</label><textarea id="activity-location-note" rows={3} maxLength={4000} value={draft.locationNote ?? ''} placeholder="Ví dụ: cổng vào, tầng hoặc hướng dẫn tìm địa điểm" onChange={(event) => change('locationNote', event.target.value)} /></div>
           {tab === 'schedule' && <LocationPicker latitude={draft.latitude} longitude={draft.longitude} searchQuery={locationSearch} disabled={disabled}
             onSelect={({ label, lat, lng }) => {
               setDraft((current) => current ? { ...current, location: label, latitude: lat, longitude: lng } : current);
               setDirty(true);
-              setMessage('Đã chọn và ghim địa điểm.');
             }}
-            onChange={(point) => { setDraft((current) => current ? { ...current, latitude: point?.lat ?? null, longitude: point?.lng ?? null } : current); setLocationSearch(''); setDirty(true); setMessage(''); }} />}
+            onChange={(point) => { setDraft((current) => current ? { ...current, latitude: point?.lat ?? null, longitude: point?.lng ?? null } : current); setLocationSearch(''); setDirty(true); }} />}
         </div>
         <div hidden={tab !== 'assignments'} className="assignment-editor">
           <p className="field-hint">Phân công của bản nháp chỉ hiển thị trên thiết bị đã lưu.</p>
@@ -340,7 +418,7 @@ export function ActivityEditor({ actorId, id }: { actorId: number; id: number | 
           <div className="activity-card-actions"><button className="button button-outline" type="button" onClick={() => { setAssignments((current) => [...current, { key: crypto.randomUUID(), userId: '', name: '', description: '', type: 'member' }]); setAssignmentDirty(true); }}>Thêm nhiệm vụ</button></div>
         </div>
       </fieldset>
-      {error && <p className="form-error" role="alert">{error}</p>}{message && <p role="status">{message}</p>}
+      {error && <p className="form-error" role="alert">{error}</p>}
     </form>
   </div>;
 }

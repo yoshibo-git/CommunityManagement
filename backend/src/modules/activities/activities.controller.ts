@@ -7,6 +7,7 @@ import { AuthRequest, SessionGuard } from '../auth/auth.controller';
 import { AuthService } from '../auth/auth.service';
 import { ActivitiesService } from './activities.service';
 import { activityImageLimit, type ActivityImageUpload } from './activity-image';
+import { SessionConfigurationDto } from '../attendance/attendance-configuration';
 
 const draftUpload = FileFieldsInterceptor([{ name: 'image', maxCount: 1 }, { name: 'plan', maxCount: 1 }], { limits: { fileSize: activityImageLimit, fieldSize: 65536, fields: 1, files: 2, parts: 4 } });
 type DraftFiles = { image?: ActivityImageUpload[]; plan?: ActivityImageUpload[] };
@@ -38,6 +39,9 @@ class DraftAssignmentDto {
 }
 
 export class DraftDto {
+  @ValidateIf((_object, value: unknown) => value !== undefined)
+  @IsArray() @ArrayMaxSize(2) @ValidateNested({ each: true }) @Type(() => SessionConfigurationDto)
+  attendanceSessions?: SessionConfigurationDto[];
   @ValidateIf((_object, value: unknown) => value !== undefined) @IsBoolean() publish?: boolean;
   @ValidateIf((_object, value: unknown) => value !== undefined) @IsBoolean() removePlan?: boolean;
   @IsOptional() @IsString() @MaxLength(4000) locationNote?: string | null;
@@ -118,6 +122,21 @@ export class ActivitiesController {
   reportIncident(@Req() request: AuthRequest, @Param('id', ParseIntPipe) id: number, @Body() body: CancelActivityDto) {
     this.auth.assertOrigin(request);
     return this.activities.transitionOngoing(request.principal, id, 'pending_issues', body.reason.trim());
+  }
+  @Post(':id/resume') @UseGuards(SessionGuard)
+  resume(@Req() request: AuthRequest, @Param('id', ParseIntPipe) id: number) {
+    this.auth.assertOrigin(request);
+    return this.activities.transitionOngoing(request.principal, id, 'progress');
+  }
+  @Post(':id/close-incident') @UseGuards(SessionGuard)
+  closeIncident(@Req() request: AuthRequest, @Param('id', ParseIntPipe) id: number) {
+    this.auth.assertOrigin(request);
+    return this.activities.transitionOngoing(request.principal, id, 'issues');
+  }
+  @Post(':id/finalize') @UseGuards(SessionGuard)
+  finalize(@Req() request: AuthRequest, @Param('id', ParseIntPipe) id: number) {
+    this.auth.assertOrigin(request);
+    return this.activities.finalize(request.principal, id);
   }
   @Post(':id/tasks/:taskId/complete') @UseGuards(SessionGuard)
   completeTask(@Req() request: AuthRequest, @Param('id', ParseIntPipe) id: number, @Param('taskId', ParseIntPipe) taskId: number) {

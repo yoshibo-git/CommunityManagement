@@ -20,6 +20,8 @@ export function FaceEnrollment(props: {
 } | {
   purpose: 'attendance';
   activityId: number;
+  proof: string;
+  onProofExpired: () => void;
   onComplete: () => void;
   onCancel: () => void;
 }) {
@@ -103,10 +105,11 @@ export function FaceEnrollment(props: {
       if (!jpeg) throw new Error('Capture unavailable');
       const form = new FormData();
       form.set('image', jpeg, 'capture.jpg');
-      const url = props.purpose === 'attendance' ? `/api/backend/activities/${props.activityId}/attendance-test/face`
+      const url = props.purpose === 'attendance' ? `/api/backend/activities/${props.activityId}/attendance/face`
         : `/api/backend/auth/${enrolling ? 'face/enroll' : 'login/face'}`;
       const response = await fetch(url, {
-        method: 'POST', ...(props.purpose !== 'attendance' && { headers: { Authorization: `Bearer ${props.ticket}` } }), body: form,
+        method: 'POST', headers: props.purpose === 'attendance' ? { 'X-Attendance-Proof': props.proof }
+          : { Authorization: `Bearer ${props.ticket}` }, body: form,
       });
       if (!response.ok) {
         if (!attendance && (response.status === 401 || response.status === 429)) {
@@ -114,8 +117,9 @@ export function FaceEnrollment(props: {
           setOpening(0);
           return;
         }
-        const payload = await response.json() as { message?: string };
+        const payload = await response.json() as { code?: string; message?: string };
         toast('error', payload.message ?? 'Không thể xử lý ảnh khuôn mặt.');
+        if (props.purpose === 'attendance' && payload.code === 'QR_EXPIRED') props.onProofExpired();
         return;
       }
       if (props.purpose === 'attendance') {

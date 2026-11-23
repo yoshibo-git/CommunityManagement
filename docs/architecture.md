@@ -205,7 +205,8 @@ Dùng một nguồn backend constants/validator thống nhất; frontend chỉ s
 | Duyệt nhiệm vụ BTC | `leader` là Manager active; Manager active khác khi leader bị `locked` | Ngoại lệ chỉ cho **duyệt nhiệm vụ**, không tự chuyển quyền operator |
 | Điều hành phiên/rà soát điểm danh | `Manager` active hoặc `leader` active được ủy quyền | Operator policy và hoạt động hiện hành; không fallback tự động do leader bị khóa |
 | Cấu hình phiên, báo sự cố, kết thúc hoạt động đang diễn ra | Mọi `Manager` (`staff`) active | Kiểm lại session, vai trò và trạng thái `progress` trong transaction. Cấu hình và báo sự cố chỉ trong khung giờ diễn ra. Kết thúc được phép từ giờ bắt đầu, kể cả khi trạng thái còn `progress` sau giờ kết thúc. Không yêu cầu sở hữu hoạt động. |
-| Cấu hình phiên trước khi hoạt động bắt đầu | `Manager` (`staff`) active sở hữu hoạt động | Hoạt động ở `published` hoặc `pending` và chưa tới giờ bắt đầu. |
+| Cấu hình phiên, tiếp tục, kết thúc hoạt động đang tạm ngưng | Mọi `Manager` (`staff`) active | Kiểm lại session, vai trò và trạng thái `pending_issues` trong transaction. Cấu hình và tiếp tục chỉ trong khung giờ diễn ra. Kết thúc chuyển sang `issues`. |
+| Cấu hình phiên trước khi hoạt động bắt đầu | `Manager` (`staff`) active sở hữu hoạt động | Bản nháp đã lưu lịch và vị trí ghim có thể cấu hình phiên. Khi còn ở `draft`, bộ đếm và QR không hoạt động. Phiên đã lưu được giữ khi công bố. Sau công bố, hoạt động ở `published` hoặc `pending` và chưa tới giờ bắt đầu. |
 | Đăng ký/tự hủy/xác nhận điểm danh | End User `student` active | Đúng chủ thể, đăng ký, deadline, GPS/FaceIO proof |
 | Nộp/rút minh chứng | End User `student` active | Owner và `pending` |
 | Duyệt minh chứng | `Manager` active | Không tự duyệt, hồ sơ `pending` |
@@ -258,7 +259,7 @@ pending_completed --review/finalize--> completed    (terminal)
 ```
 
 - Publish cần `chi_tiet_hoat_dong` hợp lệ (start/end, địa điểm, tọa độ), ít nhất một nhiệm vụ và đủ số lượng `leader` theo quyết định đã duyệt. **Số lượng leader/hoạt động chưa xác nhận nghiệp vụ** trước khi khóa guard.
-- Draft chỉ bắt buộc tên; không insert `chi_tiet_hoat_dong` nếu thiếu hai thời gian `NOT NULL`.
+- Draft chỉ bắt buộc tên; không insert `chi_tiet_hoat_dong` nếu thiếu hai thời gian `NOT NULL`. Khi tạo hoạt động, có thể gửi cấu hình phiên cùng dữ liệu lịch và vị trí ghim. Hoạt động và phiên được ghi trong cùng transaction.
 - Sinh viên đăng ký/tự hủy chỉ khi `now < startOfLocalDay(D−1)` với D là ngày bắt đầu hoạt động, và trạng thái cho phép theo spec (`published`). Scheduler trễ không gia hạn.
 - Sửa start sau publish: **cả** `oldStart-now >= 48h` và `newStart-now >= 48h` theo thời lượng thực. Nhiệm vụ BTC bất biến; nếu lịch mới xung đột khoảng nhiệm vụ thì từ chối, không tự sửa nhiệm vụ.
 - Kết thúc sớm không ghi đè `chi_tiet_hoat_dong.thoi_gian_ket_thuc` cấu hình. Auto-finalize dựa trên ngày sau ngày kết thúc đã cấu hình. `cancelled/issues` không tự tính điểm nội bộ.
@@ -280,16 +281,16 @@ Mọi transition đều theo nguyên tắc: `current state + actor policy + back
 - Mỗi `(chi_tiet_hoat_dong, check_in|check_out)` có tối đa **một phiên**, bảo vệ bằng parent row lock và re-query, không dựa vào UNIQUE chưa tồn tại.
 - Check-in mở không sớm hơn `activityStart−2h`, đóng không muộn hơn `activityEnd`; Checkout mở không sớm hơn start và đóng không muộn hơn `activityEnd+2h`. Thời lượng phiên ≥5 phút, hai phiên không overlap.
 - State: `scheduled→open→closed` theo thời gian; `open→manually_closed` khi operator đóng; `closed/manually_closed` có thể mở lại hợp lệ ngay hoặc `→scheduled_reopen→open`. Lần Checkout mở đầu tiên phải chuyển Check-in sang `locked` trong **cùng transaction**, ngăn mở lại.
-- Không điểm danh trong sự cố hoặc khi phiên đã hết giờ, bất kể QR còn hiển thị hay Scheduler chậm.
-- `pending_completed` có thể còn Checkout trong khung giờ được phép; không finalize khi Checkout hợp lệ đang `open`.
+- Không điểm danh trong sự cố hoặc khi phiên đã hết giờ, bất kể QR còn hiển thị hay Scheduler chậm. Khi tạm ngưng, bảng QR hiển thị “Vui lòng tiếp tục hoạt động” và không tự mở phiên.
+- `pending_completed` cho phép cấu hình và mở Checkout trong khung giờ được phép; không finalize khi Checkout hợp lệ đang `open`.
 
 ### 6.4. Các Scheduler Job
 
 | Job | Mốc kích hoạt theo giờ Việt Nam | Use case dùng chung |
 |---|---|---|
 | `ActivityPendingJob` | 00:00 D−1 | `published→pending` |
-| `ActivityStartJob` | `startAt` | `pending→progress` |
-| `ActivityEndJob` | `endAt` đã cấu hình | Kết thúc hoạt động hoặc chuyển sự cố |
+| `ActivityStartJob` | `startAt` | `pending→progress` độc lập với phiên điểm danh. Backend kiểm tra khi khởi động và mỗi 5 giây, kể cả hoạt động còn `published` nhưng đã tới giờ bắt đầu và chưa tới giờ kết thúc. |
+| `ActivityEndJob` | `endAt` đã cấu hình | `progress→pending_completed` hoặc `pending_issues→issues`. Backend kiểm tra cùng lịch với `ActivityStartJob` và xử lý bù cả hoạt động đã hết giờ còn ở `published` hoặc `pending`. |
 | `AttendanceOpenJob` | Start của phiên | Mở phiên `scheduled` hợp lệ |
 | `AttendanceCloseJob` | End của phiên | Đóng phiên `open` hợp lệ |
 | `ActivityFinalizeJob` | Kết thúc toàn bộ ngày D+1 theo lịch VN | Finalize kết quả đã commit một lần |
@@ -324,7 +325,7 @@ Mọi luồng cạnh tranh cùng một invariant phải khóa cùng parent: user
 | `TX-PUBLISH` | Công bố draft | Khóa assignee user (và actor nếu cần) → activity → detail; recheck role/state/registration/lịch; insert assignments, đổi `published`, append đúng một `NOTI-03` và recipient distinct trong **cùng MySQL transaction**. |
 | `TX-REG` | Đăng ký/tự hủy | Student user → activity → registration; kiểm deadline/state/capacity và BTC conflict; insert/hard delete đăng ký. |
 | `TX-ATT-SESSION` | Tạo/mở/đóng phiên | Operator user → activity → detail → session hiện có; kiểm số lượng mỗi loại, khung giờ, overlap; Checkout mở lần đầu phải lock Check-in. |
-| `TX-ATT-CONFIRM` | Xác nhận điểm danh | User → activity → detail → session → registration → result; kiểm proof fresh, state/time, Checkout cần Check-in; insert một kết quả. |
+| `TX-ATT-CONFIRM` | Xác nhận điểm danh | User → activity → detail → session → registration → result; kiểm proof fresh và state/time; insert một kết quả. |
 | `TX-REVIEW` | Rà soát thủ công | Operator user → activity → detail → sessions → registrations/results; kiểm snapshot; chỉ ghi thay đổi thực, không giả dữ liệu GPS/FaceIO. |
 | `TX-FINALIZE` | Chốt kết quả | Operator user nếu manual → activity → detail → sessions → registrations/results; tính completed/missed, notification và chuyển completed atomically. |
 | `TX-ACT-TRANSITION` | Hủy/sự cố/tiếp tục/kết thúc sớm/sửa | Actor user → activity → detail/sessions liên quan; recheck state/time và chỉ phát đúng notification cho transition thực. |
@@ -349,16 +350,16 @@ Mọi luồng cạnh tranh cùng một invariant phải khóa cùng parent: user
 
 1. Operator chỉ yêu cầu QR khi phiên hợp lệ đang `open`. Server ký `{version,kid,attendanceSessionId,slot,nonce,exp,purpose}` bằng HMAC-SHA256, thay QR mỗi 30 giây và kiểm expiry. Chữ ký đúng **chưa đủ**: phải kiểm lại session/activity trong DB.
 2. Student mở QR/deep link; `attendance/prepare` cấp proof xác nhận ngắn hạn, ràng buộc authenticated user/SID/session và QR, không nhận `userId` client làm chủ thể xác thực.
-3. Browser Geolocation gửi tọa độ, accuracy và timestamp qua HTTPS. Backend kiểm vĩ/kinh độ, tuổi mẫu ≤120 giây, accuracy ≤100m, khoảng cách Haversine trong bán kính 30–300m (default 100m), `yeu_cau_gps=true`, sau đó cấp GPS proof có binding. **GPS trình duyệt có thể bị spoofing; xác minh dữ liệu báo cáo không đồng nghĩa chứng minh sự hiện diện vật lý tuyệt đối.**
+3. Browser Geolocation gửi tọa độ, accuracy và timestamp qua HTTPS. Backend kiểm vĩ/kinh độ, tuổi mẫu ≤120 giây, accuracy ≤ min(trần sai số, max(100 m, bán kính phiên / 2)), với trần 150 m và tạm thời 200 m trong development, khoảng cách Haversine trong bán kính 30–1.000m (default 100m), `yeu_cau_gps=true`, sau đó cấp GPS proof có binding. **GPS trình duyệt có thể bị spoofing; xác minh dữ liệu báo cáo không đồng nghĩa chứng minh sự hiện diện vật lý tuyệt đối.**
 4. FaceIO phải xác minh **mới cho mỗi lượt điểm danh**, độc lập với FaceIO khi login. Backend đối chiếu kết quả trusted provider với `thong_tin_sinh_trac.id_khuon_mat` hiện hành; cấp one-time FaceIO proof TTL ≤120 giây.
 5. Sinh viên phải tự nhấn **Xác nhận**. Nếu thiếu GPS và/hoặc FaceIO, UI hiện cảnh báo riêng và không gửi confirm; backend vẫn tự từ chối proof thiếu/quá hạn.
-6. `attendance/confirm` claim các proof, chạy `TX-ATT-CONFIRM` và commit result với UNIQUE `(id_phien_diem_danh,id_dang_ky)`. Checkout chỉ hợp lệ nếu đã có Check-in commit. Tại điểm quyết định cuối, session vẫn phải `open` và còn thời gian.
+6. `attendance/confirm` claim các proof, chạy `TX-ATT-CONFIRM` và commit result với UNIQUE `(id_phien_diem_danh,id_dang_ky)`. Check-out được xác nhận độc lập với Check-in. Tại điểm quyết định cuối, session vẫn phải `open` và còn thời gian.
 
 ### 8.2. Rà soát thủ công và tính điểm
 
 - Trong `pending_completed`, operator xem danh sách kết quả dựa trên version/snapshot hash; patch từ snapshot cũ trả `409 REVIEW_STALE`.
-- Thêm lượt thủ công dùng thời gian backend thực, GPS có thể `NULL`; **không giả mạo bằng chứng QR/GPS/FaceIO**. Không cho Checkout nếu không có Check-in.
-- Finalize chuyển registration thành `completed` nếu đủ lượt bắt buộc, ngược lại `missed`. Điểm nội bộ = tổng `hoat_dong.diem_hoat_dong` của registration completed thuộc activity completed. Điểm minh chứng ngoài = tổng `diem_minh_chung.so_diem` của hồ sơ approved. Không tạo bảng ledger điểm riêng.
+- Thêm lượt thủ công dùng thời gian backend thực, GPS có thể `NULL`; **không giả mạo bằng chứng QR/GPS/FaceIO**.
+- Finalize chuyển registration thành `completed` nếu có ít nhất một lượt Check-in hoặc Check-out hợp lệ, ngược lại `missed`. Điểm nội bộ = tổng `hoat_dong.diem_hoat_dong` của registration completed thuộc activity completed. Điểm minh chứng ngoài = tổng `diem_minh_chung.so_diem` của hồ sơ approved. Không tạo bảng ledger điểm riêng.
 
 ## 9. Thông báo và bảo đảm phân phối
 
@@ -594,7 +595,7 @@ Các mục UI bên dưới là **hợp đồng hành vi** của hệ thống; k�
 
 **Lưu nháp và Trưởng BTC:** Thao tác `Nháp` lưu hoạt động và lưu phân công trên trình duyệt bằng khóa hiện có. API POST/PATCH nhận thêm trường tùy chọn `assignmentTypes` để từ chối bản nháp gửi lên có hơn một nhiệm vụ Trưởng BTC. Trường này không ghi nhiệm vụ vào MySQL. Giới hạn này cho phép 0 hoặc 1 Trưởng BTC trong bản nháp và không mở công bố hoặc cấp quyền operator.
 
-**Xóa bản nháp:** `DELETE /api/v1/activities/:id` chỉ dành cho Quản lý sở hữu bản nháp. Backend khóa bản ghi và kiểm tra trạng thái, đề xuất, kế hoạch, đăng ký, thông báo, nhiệm vụ và phiên điểm danh trong transaction trước khi xóa. Giao diện yêu cầu xác nhận xóa cả phân công lưu trên thiết bị và chỉ dọn phân công của bản nháp sau khi API xác nhận xóa thành công.
+**Xóa bản nháp:** `DELETE /api/v1/activities/:id` chỉ dành cho Quản lý sở hữu bản nháp. Backend khóa bản ghi và kiểm tra trạng thái, đề xuất, kế hoạch, đăng ký, thông báo, nhiệm vụ và phiên điểm danh trong transaction trước khi xóa. Phiên `scheduled` chưa có kết quả được xóa cùng bản nháp. Giao diện yêu cầu xác nhận xóa cả phân công lưu trên thiết bị và chỉ dọn phân công của bản nháp sau khi API xác nhận xóa thành công.
 
 **Bổ sung quản lý hoạt động Staff:** Trang chủ chỉ lấy `published`, `pending`, `progress`. Bản nháp hỗ trợ tệp kế hoạch PDF/XLS/XLSX tối đa 5 MiB qua multipart `plan`, lưu khóa tại `ke_hoach_hoat_dong`; `GET /api/v1/activities/:id/plan` tải tệp cho Quản lý sở hữu; `?preview=1` mở PDF nội tuyến. Ảnh và tệp kế hoạch là tùy chọn khi lưu nháp hoặc công bố. `removeImage` xóa tham chiếu ảnh khi lưu nháp và dọn tệp sau commit. Bản nháp có thể gửi `assignments` để kiểm tra tên, người phụ trách, thời gian và giới hạn Trưởng BTC trước khi lưu trên trình duyệt. Với hoạt động sở hữu ở `published` còn trước hạn ngừng đăng ký, Staff có thể sửa tên/mô tả qua `PATCH /api/v1/activities/:id/published-details` hoặc hủy với lý do qua `POST /api/v1/activities/:id/cancel`. Lưu thay đổi tên và hủy ghi thông báo cho đúng người nhận trong cùng transaction. Luồng này giữ nguyên phân công, đăng ký và lịch.
 
@@ -698,7 +699,7 @@ Các mục UI bên dưới là **hợp đồng hành vi** của hệ thống; k�
 
 #### 14.7.1. UI-ATT-01 — Màn điều hành phiên
 
-**UI:** hai tab `Check-in` và `Checkout`, mỗi tab có form thời gian bắt đầu/kết thúc, bán kính GPS (30–300 m, default 100), trạng thái, đồng hồ server/countdown. Khung QR chỉ hiện khi session `open`, QR đổi sau 30s và hiển thị countdown. Nút `Mở`, `Chỉnh sửa`, `Dừng` + nút `Đóng` riêng góc QR khi open; thao tác chuyển trạng thái có modal xác nhận. Cho xem người đã điểm danh và sai lệch. Không có nút tạo QR cho sinh viên.
+**UI:** hai tab `Check-in` và `Checkout`, mỗi tab có form thời gian bắt đầu/kết thúc, bán kính GPS (30–1.000 m, default 100), trạng thái, đồng hồ server/countdown. Khung QR chỉ hiện khi session `open`, QR đổi sau 30s và hiển thị countdown. Nút `Mở`, `Chỉnh sửa`, `Dừng` + nút `Đóng` riêng góc QR khi open; thao tác chuyển trạng thái có modal xác nhận. Cho xem người đã điểm danh và sai lệch. Không có nút tạo QR cho sinh viên.
 
 **Server-side (TX-01):** operator guard (Manager/leader hợp lệ theo policy) và khóa actor→activity→detail; activity đã công bố, cấu hình GPS lấy tọa độ từ vị trí đã ghim của hoạt động (`yeu_cau_gps=true` bắt buộc), max 1 phiên `check_in` và 1 `check_out`, ≥5 phút, không overlap. Check-in bắt đầu sớm nhất 2h trước activity start, kết thúc không quá activity end; Checkout bắt đầu không trước start, kết thúc không quá 2h sau end. Khi mở Checkout lần đầu, Check-in phải không còn khả năng mở và chuyển `locked` atomically. Phiên có `scheduled`, `open`, `closed`, `manually_closed`, `scheduled_reopen`, `locked`. Scheduler tự mở/đóng hợp lệ, backend kiểm hạn tuyệt đối dù scheduler trễ.
 
@@ -708,17 +709,19 @@ Các mục UI bên dưới là **hợp đồng hành vi** của hệ thống; k�
 
 Trong `development`, sinh viên đã đăng ký có thể thử riêng camera và GPS trong chi tiết hoạt động. Kiểm tra khuôn mặt dùng mẫu của chính tài khoản và adapter local hiện có; GPS dùng vị trí đã ghim và bán kính phiên đang mở hoặc phiên Check-in, mặc định 100 m. Các API kiểm thử chỉ trả kết quả xác thực, không cấp proof điểm danh và không lưu kết quả điểm danh.
 
+Luồng ghi kết quả có thể mở từ QR hoặc trực tiếp từ trang hoạt động. Tạm thời sinh viên đã đăng ký có thể gọi POST /api/v1/activities/:id/attendance/prepare để nhận quyền điểm danh cho phiên đang mở và còn hiệu lực. Hai cách dùng chung các bước GPS, khuôn mặt và xác nhận. `GET /api/v1/activities/:id/attendance-link` xác minh QR và cấp quyền điểm danh 120 giây gắn với sinh viên, session đăng nhập và phiên điểm danh. Các API `POST /api/v1/activities/:id/attendance/{gps,face,confirm}` dùng quyền này qua header `X-Attendance-Proof`. GPS so khoảng cách với bán kính cấu hình của phiên và kiểm sai số thiết bị riêng. Backend xác minh khuôn mặt bằng adapter local hiện có. Khi sinh viên xác nhận, Backend thu hồi quyền và hai xác thực trong một thao tác Redis, kiểm tra lại trạng thái và giờ phiên dưới khóa hoạt động, rồi lưu một kết quả cho mỗi phiên và đăng ký.
+
 **UI:** từ camera/quét QR hoặc mở deep-link hợp lệ vào màn `Xác nhận điểm danh`; luôn có nút **Xác nhận**. Các bước biểu diễn rõ: QR hợp lệ, `Kiểm tra vị trí GPS`, `Xác thực FaceIO` mới, `Xác nhận`. Khi thiếu GPS và FaceIO hiển thị **hai cảnh báo đỏ**, thiếu một hiển thị **một cảnh báo đỏ**; nút vẫn nhìn thấy/có thể nhấn để hiện cảnh báo nhưng **không gửi confirm** khi còn thiếu. Sau khi đủ điều kiện và người dùng nhấn, chờ commit, hiển thị `Điểm danh thành công` cùng loại lượt. Nếu ngắt kết nối, query trạng thái trước khi thử lại.
 
-**Server-side:** QR động ký HMAC `{version,kid,attendanceSessionId,slot,nonce,exp}`, slot 30 giây; validate server-side HMAC/expiry/activity/session open. Student registration `registered`, đúng actor. GPS qua browser geolocation: age ≤120s, accuracy ≤100m, geodesic distance ≤ radius 30–300m; backend có thể cấp short proof bound actor/SID/session; FaceIO verify **mới mỗi lượt** qua server-trusted adapter và so `thong_tin_sinh_trac.id_khuon_mat`; tạo face proof TTL ≤120s, one-use. Confirm yêu cầu `{attendanceSessionId,qrProof,gpsProof,faceProof,studentConfirmProof}`; proofs bound user/SID/session/action; claim proof Redis anti-replay, MySQL TX-05 khóa user→activity→detail→session→registration→result, kiểm now trong hạn, activity đủ điều kiện, qr/gps/face fresh, Checkout phải có Check-in. Insert một `ket_qua_diem_danh` UNIQUE `(id_phien_diem_danh,id_dang_ky)` rồi commit. GPS được browser báo cáo **không chống spoofing tuyệt đối**.
+**Server-side:** QR động ký HMAC `{version,kid,attendanceSessionId,slot,nonce,exp}`, slot 30 giây; validate server-side HMAC/expiry/activity/session open. Student registration `registered`, đúng actor. GPS qua browser geolocation: age ≤120s, accuracy ≤ min(trần sai số, max(100 m, bán kính phiên / 2)), với trần 150 m và tạm thời 200 m trong development, geodesic distance ≤ radius 30–1.000m; backend có thể cấp short proof bound actor/SID/session; FaceIO verify **mới mỗi lượt** qua server-trusted adapter và so `thong_tin_sinh_trac.id_khuon_mat`; tạo face proof TTL ≤120s, one-use. Confirm yêu cầu `{attendanceSessionId,qrProof,gpsProof,faceProof,studentConfirmProof}`; proofs bound user/SID/session/action; claim proof Redis anti-replay, MySQL TX-05 khóa user→activity→detail→session→registration→result, kiểm now trong hạn, activity đủ điều kiện, qr/gps/face fresh. Insert một `ket_qua_diem_danh` UNIQUE `(id_phien_diem_danh,id_dang_ky)` rồi commit. GPS được browser báo cáo **không chống spoofing tuyệt đối**.
 
-**Biên/lỗi:** QR hết hạn ngay trước submit, QR screenshot dùng tại nhà, QR từ phiên khác, thiếu GPS/camera permission, GPS accuracy 101m, age 121s, ngoài bán kính, FaceIO mismatch/timeout, lỗi Redis, hai người dùng dùng chung proof, confirm double-click, Checkout chưa Check-in, session đóng ngay sau xác minh, HTTP response mất sau commit. Không ghi nếu không bấm Xác nhận; không chấp nhận proof stale dù vừa thấy success ở UI.
+**Biên/lỗi:** QR hết hạn ngay trước submit, QR screenshot dùng tại nhà, QR từ phiên khác, thiếu GPS/camera permission, GPS accuracy vượt giới hạn theo bán kính phiên, age 121s, ngoài bán kính, FaceIO mismatch/timeout, lỗi Redis, hai người dùng dùng chung proof, confirm double-click, Checkout chưa Check-in, session đóng ngay sau xác minh, HTTP response mất sau commit. Không ghi nếu không bấm Xác nhận; không chấp nhận proof stale dù vừa thấy success ở UI.
 
 #### 14.7.3. UI-ATT-03 — Sự cố, rà soát và chốt kết quả
 
-**UI:** operator có danh sách toàn bộ đăng ký, cột Check-in/Checkout (nếu yêu cầu) dưới dạng checkbox khi ở `pending_completed`, hiển thị `Có mặt/Vắng`, nút `Lưu rà soát/Xác nhận hoàn tất`, cảnh báo khi Checkout được tick nhưng Check-in trống. Thao tác sửa chỉ lưu khi xác nhận; màn hiển thị snapshot version/đồng bộ với server. Hủy/sự cố có lý do/confirmation tương ứng; người dùng xem kết quả lịch sử sau chốt.
+**UI:** operator có danh sách toàn bộ đăng ký, cột Check-in/Checkout (nếu yêu cầu) dưới dạng checkbox khi ở `pending_completed`, hiển thị `Có mặt/Vắng`, nút `Lưu rà soát/Xác nhận hoàn tất`. Thao tác sửa chỉ lưu khi xác nhận; màn hiển thị snapshot version/đồng bộ với server. Hủy/sự cố có lý do/confirmation tương ứng; người dùng xem kết quả lịch sử sau chốt.
 
-**Server-side:** rà soát chỉ khi activity ở trạng thái cho phép; server trả snapshot/hash và kết quả. POST patch phải kiểm hash không stale, quyền operator, dependency Checkout→Check-in; chỉ insert/delete `ket_qua_diem_danh` nếu thật sự đổi; lượt thêm thủ công dùng thời gian backend hiện tại, không giả mốc QR/GPS. Finalize TX-06 khóa activity/registrations cần thiết, quyết định completed khi đủ lượt bắt buộc, missed nếu thiếu; activity → `completed`, ghi điểm thông qua trạng thái registration, phát NOTI-13/14 cùng transaction. Scheduler finalize cùng use case, không logic riêng; cancelled/issues giữ registration `registered` và không cộng điểm.
+**Server-side:** rà soát chỉ khi activity ở trạng thái cho phép; server trả snapshot/hash và kết quả. POST patch phải kiểm hash không stale, quyền operator; chỉ insert/delete `ket_qua_diem_danh` nếu thật sự đổi; lượt thêm thủ công dùng thời gian backend hiện tại, không giả mốc QR/GPS. Finalize TX-06 khóa activity/registrations cần thiết, quyết định completed khi có ít nhất một lượt hợp lệ, missed nếu không có lượt nào; activity → `completed`, ghi điểm thông qua trạng thái registration, phát NOTI-13/14 cùng transaction. Scheduler finalize cùng use case, không logic riêng; cancelled/issues giữ registration `registered` và không cộng điểm.
 
 **Biên/lỗi:** hai operator sửa cùng snapshot, manual finalize và scheduler chạy đồng thời, activity incident khi đang review, một người Checkout không Check-in, user đã có kết quả; double submit, không còn Session, scheduler trễ, NOTI-13/14 lặp. 409 `REVIEW_STALE/STATE_CONFLICT` khi snapshot cũ.
 
@@ -1177,7 +1180,7 @@ Các route tại §11.1 là nguồn route theo module. Bảng dưới đây **qu
 | Users | `PATCH /api/v1/users/:id/role`; `POST /api/v1/users/:id/lock` | Admin, lock/role rules và security revoke |
 | Activities | `GET /api/v1/activities`; `POST /api/v1/activities`; `GET /api/v1/activities/:id` | Public list giới hạn published hợp lệ, Manager draft/CRUD theo quyền |
 | Activities | `POST /api/v1/activities/:id/publish` | Body `{assignments:[{userId,taskName,description?,taskType,startAt?,endAt?}]}`; assignment + status + NOTI-03 commit cùng TX |
-| Activities | `POST /api/v1/activities/:id/cancel`; `/incident`; `/resume`; `/finalize` | Chỉ state transition hợp lệ, reason nơi cần |
+| Activities | `POST /api/v1/activities/:id/cancel`; `/incident`; `/resume`; `/close-incident`; `/finalize` | Chỉ state transition hợp lệ, reason nơi cần |
 | Assignments | `GET /api/v1/activities/:id/assignments` | Read-only sau publish; không CRUD/cancel cấu trúc |
 | Assignments | `POST /api/v1/assignments/:id/progress`; `/complete`; `/review` | Assignee/reviewer policy; trạng thái tiến độ |
 | Proposals | `POST /api/v1/proposals/public`; `GET /api/v1/proposals` | Public form; Manager review list |
@@ -1189,6 +1192,8 @@ Các route tại §11.1 là nguồn route theo module. Bảng dưới đây **qu
 | Attendance | `POST /api/v1/activities/:id/attendance-sessions/cancel` | Hủy cấu hình phiên `scheduled` chưa tới giờ bắt đầu và chưa có kết quả điểm danh; kiểm tra phiên bản trước khi xóa bản ghi phiên |
 | Attendance | `POST /api/v1/attendance-sessions/:id/open`; `/close`; `/stop`; `/reopen` | Transition session và lock checkout policy |
 | Attendance | `GET /api/v1/attendance-sessions/:id/qr` | Chỉ operator, session open, QR HMAC 30s |
+| Attendance | `POST /api/v1/activities/:id/attendance-sessions/:sessionId/open` | Mở phiên theo khung giờ khi bảng QR đang hiển thị; kiểm quyền, khóa hoạt động và phiên liên quan |
+| Attendance | `GET /api/v1/activities/:id/attendance-link` | Kiểm QR từ header `X-Attendance-QR`, phiên còn hiệu lực và sinh viên đã đăng ký trước khi mở chi tiết |
 | Attendance | `POST /api/v1/attendance/prepare`; `/gps-proof`; `/face-proof`; `/confirm` | QR/GPS/FaceIO proof một lần; confirm phải do student click |
 | Attendance | `GET /api/v1/activities/:id/attendance-review`; `PATCH /api/v1/activities/:id/attendance-review` | Snapshot hash, patch check-in/out; 409 REVIEW_STALE |
 | Evidence | `GET /api/v1/evidence`; `POST /api/v1/evidence`; `PATCH /api/v1/evidence/:id`; `POST /api/v1/evidence/:id/withdraw` | Student owner, pending, file ≤10MB |

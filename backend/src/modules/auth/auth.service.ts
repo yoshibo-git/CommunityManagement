@@ -7,7 +7,7 @@ import { hashPassword, verifyPassword } from '../../common/security/password';
 import type { TransactionContext } from '../../prisma/prisma.service';
 import { createEncryptedFaceTemplate, matchesFaceTemplate } from './face-enrollment';
 
-export type Principal = { id: number; name: string; username: string; email: string; phone: string | null; faculty: string; role: 'user' | 'staff' | 'admin'; type: string | null; sessionProof?: string };
+export type Principal = { id: number; name: string; username: string; email: string; phone: string | null; faculty: string; role: 'user' | 'staff' | 'admin'; type: string | null; sessionProof?: string; sessionBinding?: string };
 const roles = ['user', 'staff', 'admin'];
 const enrollmentTtl = 300;
 type FacePurpose = 'enroll' | 'verify';
@@ -202,6 +202,7 @@ export class AuthService implements OnModuleDestroy {
       }
       const principal = this.publicUser(user);
       Object.defineProperty(principal, 'sessionProof', { value: session.fingerprint });
+      Object.defineProperty(principal, 'sessionBinding', { value: this.key(sid) });
       if (touch && !await redis.expire(this.key(sid), 1800)) throw new UnauthorizedException();
       return principal;
     } catch (error) {
@@ -259,6 +260,64 @@ export class AuthService implements OnModuleDestroy {
     const current = await this.user(principal.id);
     if (!current || current.trang_thai !== 'active' || this.fingerprint(current) !== principal.sessionProof) throw new UnauthorizedException();
     return { verified: true };
+  }
+
+  private attendanceProofKey(user: Principal, activityId: number, proof: string) {
+    if (user.role !== 'user' || user.type !== 'student' || !user.sessionBinding) throw new ForbiddenException();
+    if (!/^[A-Za-z0-9_-]{43}$/.test(proof)) throw new BadRequestException();
+    return `cm:attendance:${createHash('sha256').update(JSON.stringify([user.sessionBinding, user.id, activityId, proof])).digest('hex')}`;
+  }
+
+  async createAttendanceProof(user: Principal, activityId: number, sessionId: number) {
+    const proof = randomBytes(32).toString('base64url');
+    const key = this.attendanceProofKey(user, activityId, proof);
+    try { await (await this.redis()).set(key, String(sessionId), { EX: 120 }); }
+    catch { throw new ServiceUnavailableException(); }
+    return proof;
+  }
+
+  async readAttendanceProof(user: Principal, activityId: number, proof: string) {
+    const key = this.attendanceProofKey(user, activityId, proof);
+    let sessionId: number;
+    try { sessionId = Number(await (await this.redis()).get(key)); }
+    catch { throw new ServiceUnavailableException(); }
+    if (!Number.isSafeInteger(sessionId) || sessionId <= 0) {
+      throw new BadRequestException({ code: 'QR_EXPIRED', message: 'Quyền điểm danh đã hết hạn. Vui lòng xác thực lại.' });
+    }
+    return sessionId;
+  }
+
+  async recordAttendanceProof(user: Principal, activityId: number, proof: string, type: 'gps' | 'face', value: string) {
+    const key = this.attendanceProofKey(user, activityId, proof);
+    let saved: unknown;
+    try {
+      saved = await (await this.redis()).eval(`
+        local ttl = redis.call('PTTL', KEYS[1])
+        if ttl <= 0 then return 0 end
+        redis.call('SET', KEYS[2], ARGV[1], 'PX', ttl)
+        return 1
+      `, { keys: [key, `${key}:${type}`], arguments: [value] });
+    } catch { throw new ServiceUnavailableException(); }
+    if (saved !== 1) throw new BadRequestException({ code: 'QR_EXPIRED', message: 'Quyền điểm danh đã hết hạn. Vui lòng xác thực lại.' });
+  }
+
+  async claimAttendanceProof(user: Principal, activityId: number, proof: string) {
+    const key = this.attendanceProofKey(user, activityId, proof);
+    let claimed: unknown;
+    try {
+      claimed = await (await this.redis()).eval(`
+        local session = redis.call('GET', KEYS[1])
+        local gps = redis.call('GET', KEYS[2])
+        local face = redis.call('GET', KEYS[3])
+        if not session or not gps or not face then return nil end
+        redis.call('DEL', KEYS[1], KEYS[2], KEYS[3])
+        return {session, gps}
+      `, { keys: [key, `${key}:gps`, `${key}:face`], arguments: [] });
+    } catch { throw new ServiceUnavailableException(); }
+    if (!Array.isArray(claimed) || typeof claimed[0] !== 'string' || typeof claimed[1] !== 'string') {
+      throw new BadRequestException({ code: 'PROOF_MISSING', message: 'Xác thực điểm danh còn thiếu hoặc đã hết hạn. Vui lòng xác thực lại.' });
+    }
+    return { sessionId: Number(claimed[0]), gps: claimed[1] };
   }
 
   async onModuleDestroy() { if (this.client?.isOpen) await this.client.close(); }

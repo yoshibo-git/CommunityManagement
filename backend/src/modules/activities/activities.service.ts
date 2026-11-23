@@ -1,10 +1,11 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, UnauthorizedException, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common';
 import { createHash } from 'node:crypto';
-import { beforeRegistrationDeadline } from '../../common/registration-deadline';
+import { beforeRegistrationDeadline, canPublishByStartDate } from '../../common/registration-deadline';
 import type { IncomingMessage } from 'node:http';
 import { PrismaService } from '../../prisma/prisma.service';
 import { Prisma } from '../../generated/prisma/client';
 import { AuthService, Principal } from '../auth/auth.service';
+import { AttendanceService } from '../attendance/attendance.service';
 import type { DraftDto } from './activities.controller';
 import { activityImageName, activityImageUrl, discardActivityImage, readActivityImage, storeActivityImage, type ActivityImageUpload } from './activity-image';
 import { activityPlanName, activityPlanUrl, readActivityPlan, storeActivityPlan } from './activity-image';
@@ -12,8 +13,55 @@ import { activityPlanName, activityPlanUrl, readActivityPlan, storeActivityPlan 
 const revision = (row: unknown) => createHash('sha256').update(JSON.stringify(row)).digest('hex');
 
 @Injectable()
-export class ActivitiesService {
-  constructor(private readonly prisma: PrismaService, private readonly auth: AuthService) {}
+export class ActivitiesService implements OnApplicationBootstrap, OnModuleDestroy {
+  private readonly logger = new Logger(ActivitiesService.name);
+  private activityStatusTimer?: NodeJS.Timeout;
+  private checkingActivityStatuses = false;
+
+  constructor(private readonly prisma: PrismaService, private readonly auth: AuthService, private readonly attendance: AttendanceService) {}
+
+  onApplicationBootstrap() {
+    void this.updateDueActivityStatuses();
+    this.activityStatusTimer = setInterval(() => void this.updateDueActivityStatuses(), 5000).unref();
+  }
+
+  onModuleDestroy() {
+    clearInterval(this.activityStatusTimer);
+  }
+
+  private async updateDueActivityStatuses() {
+    if (this.checkingActivityStatuses) return;
+    this.checkingActivityStatuses = true;
+    try {
+      await this.prisma.$executeRaw`
+        UPDATE hoat_dong AS activity
+        JOIN chi_tiet_hoat_dong AS detail ON detail.id_hoat_dong = activity.id_hoat_dong
+        SET activity.trang_thai = CASE
+          WHEN detail.thoi_gian_ket_thuc <= UTC_TIMESTAMP() THEN 'pending_completed'
+          ELSE 'progress'
+        END
+        WHERE (activity.trang_thai IN ('published', 'pending') AND detail.thoi_gian_bat_dau <= UTC_TIMESTAMP())
+           OR (activity.trang_thai = 'progress' AND detail.thoi_gian_ket_thuc <= UTC_TIMESTAMP())
+      `;
+      const dueIncidents = await this.prisma.hoat_dong.findMany({
+        where: { trang_thai: 'pending_issues', chi_tiet_hoat_dong: { thoi_gian_ket_thuc: { lte: new Date() } } },
+        select: { id_hoat_dong: true },
+      });
+      for (const { id_hoat_dong: id } of dueIncidents) {
+        try {
+          await this.prisma.runInTransaction((tx) => this.applyOngoingTransition(tx, id, 'issues', undefined, true));
+        } catch {
+          this.logger.warn(`Could not close expired incident for activity ${id}. The next check will retry.`);
+        }
+      }
+      await this.attendance.openDueSessions();
+    } catch {
+      this.logger.warn('Could not update due activity statuses. The next check will retry.');
+    } finally {
+      this.checkingActivityStatuses = false;
+    }
+  }
+
   async assignees(user: Principal, search = '', role?: 'staff') {
     if (user.role !== 'staff') throw new ForbiddenException();
     return this.prisma.nguoi_dung.findMany({ where: { trang_thai: 'active', vai_tro: { ten_vai_tro: { in: role ? [role] : ['user', 'staff'] } }, OR: [{ ten_dang_nhap: { contains: search } }, { ho_ten: { contains: search } }] }, take: 20, orderBy: { ten_dang_nhap: 'asc' }, select: { id_nguoi_dung: true, ten_dang_nhap: true, ho_ten: true } });
@@ -76,10 +124,19 @@ export class ActivitiesService {
       }
       const linked = await tx.hoat_dong.findUniqueOrThrow({ where, select: {
         _count: { select: { dang_ky_hoat_dong: true, thong_bao: true } },
-        chi_tiet_hoat_dong: { select: { _count: { select: { phan_cong_nhiem_vu: true, phien_diem_danh: true } } } },
+        chi_tiet_hoat_dong: { select: { _count: { select: {
+          phan_cong_nhiem_vu: true,
+          phien_diem_danh: { where: { OR: [
+            { trang_thai: { not: 'scheduled' } },
+            { ket_qua_diem_danh: { some: {} } },
+          ] } },
+        } } } },
       } });
+      if (linked.chi_tiet_hoat_dong?._count.phien_diem_danh) {
+        throw new ConflictException({ code: 'STATE_CONFLICT', message: 'Bản nháp có phiên đã mở hoặc có kết quả điểm danh nên không thể xóa.' });
+      }
       if (linked._count.dang_ky_hoat_dong || linked._count.thong_bao ||
-        linked.chi_tiet_hoat_dong?._count.phan_cong_nhiem_vu || linked.chi_tiet_hoat_dong?._count.phien_diem_danh) {
+        linked.chi_tiet_hoat_dong?._count.phan_cong_nhiem_vu) {
         throw new ConflictException({ code: 'STATE_CONFLICT', message: 'Bản nháp đã có dữ liệu liên quan nên không thể xóa.' });
       }
       await tx.hoat_dong.delete({ where });
@@ -139,40 +196,102 @@ export class ActivitiesService {
     });
   }
 
-  async transitionOngoing(user: Principal, id: number, status: 'pending_completed' | 'pending_issues', reason?: string) {
+  async transitionOngoing(user: Principal, id: number, status: 'pending_completed' | 'pending_issues' | 'progress' | 'issues', reason?: string) {
     if (user.role !== 'staff') throw new ForbiddenException();
     if (!Number.isSafeInteger(id) || id < 1 || id > 4294967295) throw new BadRequestException();
     if (status === 'pending_issues' && !reason?.trim()) throw new BadRequestException();
     return this.prisma.runInTransaction(async (tx) => {
       await this.auth.lockForWrite(tx, user, 'staff');
+      return this.applyOngoingTransition(tx, id, status, reason);
+    });
+  }
+
+  async finalize(user: Principal, id: number) {
+    if (user.role !== 'staff') throw new ForbiddenException();
+    if (!Number.isSafeInteger(id) || id < 1 || id > 4294967295) throw new BadRequestException();
+    return this.prisma.runInTransaction(async (tx) => {
+      await this.auth.lockForWrite(tx, user, 'staff');
       await tx.$queryRaw`SELECT id_hoat_dong FROM hoat_dong WHERE id_hoat_dong = ${id} FOR UPDATE`;
       const where = { id_hoat_dong: id };
       const activity = await tx.hoat_dong.findUnique({
-        where,
-        select: {
-          ten_hoat_dong: true, trang_thai: true,
-          chi_tiet_hoat_dong: { select: { thoi_gian_bat_dau: true, thoi_gian_ket_thuc: true } },
-          dang_ky_hoat_dong: { where: { trang_thai: 'registered' }, select: { id_nguoi_dung: true } },
-        },
+        where, select: { trang_thai: true, ten_hoat_dong: true, chi_tiet_hoat_dong: {
+          select: { id_chi_tiet_hoat_dong: true },
+        } },
       });
       if (!activity) throw new NotFoundException();
+      if (activity.trang_thai === 'completed') return { id, status: 'completed' };
       const detail = activity.chi_tiet_hoat_dong;
-      const now = Date.now();
-      if (activity.trang_thai !== 'progress' || !detail ||
-        now < detail.thoi_gian_bat_dau.getTime() ||
-        (status === 'pending_issues' && now >= detail.thoi_gian_ket_thuc.getTime())) {
-        throw new ConflictException({ code: 'STATE_CONFLICT', message: 'Không thể thực hiện thao tác ở trạng thái hoặc khung giờ hiện tại.' });
+      if (activity.trang_thai !== 'pending_completed' || !detail) {
+        throw new ConflictException({ code: 'STATE_CONFLICT', message: 'Hoạt động chưa ở trạng thái Chờ xác nhận hoàn thành.' });
       }
-      await tx.hoat_dong.update({ where, data: { trang_thai: status } });
-      if (status === 'pending_issues' && activity.dang_ky_hoat_dong.length) {
+      await this.attendance.assertCheckoutClosed(tx, detail.id_chi_tiet_hoat_dong);
+      const registrations = await tx.dang_ky_hoat_dong.findMany({
+        where: { ...where, trang_thai: 'registered' },
+        select: { id_dang_ky: true, id_nguoi_dung: true, ket_qua_diem_danh: {
+          where: { phien_diem_danh: { id_chi_tiet_hoat_dong: detail.id_chi_tiet_hoat_dong } },
+          select: { id_phien_diem_danh: true },
+        } },
+      });
+      const completed = registrations.filter(({ ket_qua_diem_danh: results }) => results.length > 0);
+      const completedIds = new Set(completed.map(({ id_dang_ky }) => id_dang_ky));
+      const groups = [
+        { status: 'completed', rows: completed, code: 'NOTI-13', title: 'Bạn đã hoàn thành hoạt động' },
+        { status: 'missed', rows: registrations.filter(({ id_dang_ky }) => !completedIds.has(id_dang_ky)), code: 'NOTI-14', title: 'Bạn chưa đủ lượt điểm danh' },
+      ] as const;
+      for (const { status, rows, code, title } of groups) {
+        if (!rows.length) continue;
+        await tx.dang_ky_hoat_dong.updateMany({
+          where: { ...where, id_dang_ky: { in: rows.map(({ id_dang_ky }) => id_dang_ky) }, trang_thai: 'registered' },
+          data: { trang_thai: status },
+        });
         await tx.thong_bao.create({ data: {
-          id_hoat_dong: id, loai_thong_bao: 'NOTI-10', tieu_de: 'Hoạt động đang xử lý sự cố',
-          noi_dung: `${activity.ten_hoat_dong}. Lý do: ${reason}`,
-          nguoi_nhan_thong_bao: { create: activity.dang_ky_hoat_dong },
+          ...where, loai_thong_bao: code, tieu_de: title, noi_dung: activity.ten_hoat_dong,
+          nguoi_nhan_thong_bao: { create: rows.map(({ id_nguoi_dung }) => ({ id_nguoi_dung })) },
         } });
       }
-      return { id, status };
+      await tx.hoat_dong.update({ where, data: { trang_thai: 'completed' } });
+      return { id, status: 'completed' };
     });
+  }
+
+  private async applyOngoingTransition(tx: Prisma.TransactionClient, id: number,
+    status: 'pending_completed' | 'pending_issues' | 'progress' | 'issues', reason?: string, onlyExpired = false) {
+    await tx.$queryRaw`SELECT id_hoat_dong FROM hoat_dong WHERE id_hoat_dong = ${id} FOR UPDATE`;
+    const where = { id_hoat_dong: id };
+    const activity = await tx.hoat_dong.findUnique({
+      where,
+      select: {
+        ten_hoat_dong: true, trang_thai: true,
+        chi_tiet_hoat_dong: { select: { thoi_gian_bat_dau: true, thoi_gian_ket_thuc: true } },
+        dang_ky_hoat_dong: { where: { trang_thai: 'registered' }, select: { id_nguoi_dung: true } },
+      },
+    });
+    const now = Date.now();
+    if (onlyExpired && (activity?.trang_thai !== 'pending_issues' ||
+      !activity.chi_tiet_hoat_dong || activity.chi_tiet_hoat_dong.thoi_gian_ket_thuc.getTime() > now)) return;
+    if (!activity) throw new NotFoundException();
+    const detail = activity.chi_tiet_hoat_dong;
+    const fromIncident = status === 'progress' || status === 'issues';
+    if (activity.trang_thai !== (fromIncident ? 'pending_issues' : 'progress') || !detail ||
+      now < detail.thoi_gian_bat_dau.getTime() ||
+      ((status === 'pending_issues' || status === 'progress') && now >= detail.thoi_gian_ket_thuc.getTime())) {
+      throw new ConflictException({ code: 'STATE_CONFLICT', message: 'Không thể thực hiện thao tác ở trạng thái hoặc khung giờ hiện tại.' });
+    }
+    await tx.hoat_dong.update({ where, data: { trang_thai: status } });
+    const notification = status === 'pending_issues'
+      ? { loai_thong_bao: 'NOTI-10', tieu_de: 'Hoạt động đang xử lý sự cố', noi_dung: `${activity.ten_hoat_dong}. Lý do: ${reason}` }
+      : status === 'progress'
+        ? { loai_thong_bao: 'NOTI-11', tieu_de: 'Hoạt động đã tiếp tục', noi_dung: activity.ten_hoat_dong }
+        : status === 'issues'
+          ? { loai_thong_bao: 'NOTI-12', tieu_de: 'Hoạt động kết thúc do sự cố', noi_dung: activity.ten_hoat_dong }
+          : null;
+    if (notification && activity.dang_ky_hoat_dong.length) {
+      await tx.thong_bao.create({ data: {
+        id_hoat_dong: id, ...notification,
+        nguoi_nhan_thong_bao: { create: activity.dang_ky_hoat_dong },
+      } });
+    }
+    return { id, status };
   }
 
   async updatePublishedDetails(user: Principal, id: number, body: { name: string; description?: string | null; locationNote?: string | null; revision: string }) {
@@ -206,6 +325,9 @@ export class ActivitiesService {
   async save(user: Principal, body: DraftDto, id?: number, expectedRevision?: string, image?: ActivityImageUpload, plan?: ActivityImageUpload) {
     if (id !== undefined && (!Number.isSafeInteger(id) || id < 1 || id > 4294967295)) throw new BadRequestException();
     if (user.role !== 'staff') throw new ForbiddenException();
+    if (body.attendanceSessions && (id !== undefined || body.attendanceSessions.some((session) => !session))) {
+      throw new BadRequestException();
+    }
     if (body.assignments?.some((row) => !row)) throw new BadRequestException();
     if ((body.assignments?.map(({ type }) => type) ?? body.assignmentTypes ?? []).filter((type) => type === 'leader').length > 1) {
       throw new BadRequestException({ code: 'DUPLICATE_LEADER', message: 'Mỗi hoạt động chỉ có thể có một nhiệm vụ Trưởng BTC.' });
@@ -257,8 +379,19 @@ export class ActivitiesService {
         if (current.trang_thai !== 'draft' || revision(current) !== expectedRevision) throw new ConflictException({ code: 'STATE_CONFLICT', message: 'Hoạt động đã thay đổi hoặc không còn là bản nháp. Vui lòng tải lại.' });
         if (imageKey !== undefined) previousImage = current.hinh_anh;
         if (planKey !== undefined) previousPlan = current.ke_hoach_hoat_dong;
-        if (current.chi_tiet_hoat_dong && (await tx.phan_cong_nhiem_vu.count({ where: { id_chi_tiet_hoat_dong: current.chi_tiet_hoat_dong.id_chi_tiet_hoat_dong } }) || await tx.phien_diem_danh.count({ where: { id_chi_tiet_hoat_dong: current.chi_tiet_hoat_dong.id_chi_tiet_hoat_dong } }))) throw new ConflictException();
         const detail = current.chi_tiet_hoat_dong;
+        if (detail) {
+          const where = { id_chi_tiet_hoat_dong: detail.id_chi_tiet_hoat_dong };
+          if (await tx.phan_cong_nhiem_vu.count({ where })) throw new ConflictException();
+          const changedSessionInputs =
+            (body.startAt !== undefined && (body.startAt ? Date.parse(body.startAt) : null) !== detail.thoi_gian_bat_dau.getTime()) ||
+            (body.endAt !== undefined && (body.endAt ? Date.parse(body.endAt) : null) !== detail.thoi_gian_ket_thuc.getTime()) ||
+            (body.latitude !== undefined && body.latitude !== (detail.vi_do === null ? null : Number(detail.vi_do))) ||
+            (body.longitude !== undefined && body.longitude !== (detail.kinh_do === null ? null : Number(detail.kinh_do)));
+          if (changedSessionInputs && await tx.phien_diem_danh.count({ where })) {
+            throw new ConflictException({ code: 'STATE_CONFLICT', message: 'Hủy cấu hình phiên điểm danh trước khi đổi lịch hoặc vị trí ghim.' });
+          }
+        }
         body = { ...body,
           description: body.description === undefined ? current.mo_ta : body.description,
           capacity: body.capacity === undefined ? current.gioi_han_dang_ky : body.capacity,
@@ -273,6 +406,9 @@ export class ActivitiesService {
         };
       }
       const hasDates = !!body.startAt && !!body.endAt;
+      if (body.attendanceSessions?.length && (!hasDates || body.latitude == null || body.longitude == null)) {
+        throw new BadRequestException({ code: 'VALIDATION_ERROR', message: 'Nhập lịch và ghim vị trí trước khi lưu phiên điểm danh.' });
+      }
       if (hasDates && [body.startAt!, body.endAt!].some((value) => { const year = new Date(value).getUTCFullYear(); return year < 1000 || year > 9999; })) throw new BadRequestException();
       if (!!body.startAt !== !!body.endAt || (hasDates && (new Date(body.endAt!).getTime() <= new Date(body.startAt!).getTime() || !/(Z|[+-]\d\d:\d\d)$/.test(body.startAt!) || !/(Z|[+-]\d\d:\d\d)$/.test(body.endAt!)))) {
         throw new BadRequestException({ code: 'VALIDATION_FAILED', message: 'Nhập đủ thời gian bắt đầu/kết thúc có múi giờ; thời gian kết thúc phải sau bắt đầu.' });
@@ -284,8 +420,8 @@ export class ActivitiesService {
           ...(body.latitude == null || body.longitude == null ? ['Ghim vị trí trên bản đồ.'] : []),
         ];
         if (missing.length) throw new BadRequestException({ code: 'PUBLISH_INCOMPLETE', message: missing.join(' ') });
-        if (!beforeRegistrationDeadline(new Date(body.startAt!))) {
-          throw new BadRequestException({ code: 'DEADLINE_PASSED', message: 'Hoạt động đã qua hạn công bố. Chọn ngày bắt đầu muộn hơn.' });
+        if (!canPublishByStartDate(new Date(body.startAt!))) {
+          throw new BadRequestException({ code: 'DEADLINE_PASSED', message: 'Ngày bắt đầu hoạt động không được nằm trong quá khứ.' });
         }
       }
       if (body.publish && id !== undefined && await tx.dang_ky_hoat_dong.count({ where: { id_hoat_dong: id, id_nguoi_dung: { in: ids }, trang_thai: 'registered' } })) {
@@ -308,6 +444,7 @@ export class ActivitiesService {
       if (hasDates) {
         const detail = { thoi_gian_bat_dau: new Date(body.startAt!), thoi_gian_ket_thuc: new Date(body.endAt!), dia_diem: body.location ?? null, ghi_chu_dia_diem: body.locationNote?.trim() || null, vi_do: body.latitude ?? null, kinh_do: body.longitude ?? null, yeu_cau_check_out: body.requiresCheckout ?? false };
         const savedDetail = await tx.chi_tiet_hoat_dong.upsert({ where: { id_hoat_dong: row.id_hoat_dong }, create: { ...detail, id_hoat_dong: row.id_hoat_dong }, update: detail });
+        if (body.attendanceSessions?.length) await this.attendance.configureNewActivity(tx, savedDetail, body.attendanceSessions);
         if (body.publish) {
           await tx.phan_cong_nhiem_vu.createMany({ data: body.assignments!.map((task) => ({
             id_chi_tiet_hoat_dong: savedDetail.id_chi_tiet_hoat_dong, id_nguoi_dung: task.userId,

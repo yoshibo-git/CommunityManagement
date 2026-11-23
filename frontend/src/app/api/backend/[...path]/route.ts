@@ -44,13 +44,15 @@ async function forward(request: NextRequest, context: { params: Promise<{ path: 
   const activityImage = request.method === 'GET' && /^activities\/[1-9]\d*\/image$/.test(path);
   const activityPlan = request.method === 'GET' && /^activities\/[1-9]\d*\/plan$/.test(path);
   const activityRecords = request.method === 'GET' && /^activities\/[1-9]\d*\/(?:attendance-review|registrations)$/.test(path);
-  const activityAction = request.method === 'POST' && /^activities\/[1-9]\d*\/(?:register|unregister|cancel|end-early|incident|attendance-sessions(?:\/cancel)?|tasks\/[1-9]\d*\/complete)$/.test(path);
+  const attendanceQr = request.method === 'GET' && /^attendance-sessions\/[1-9]\d*\/qr$/.test(path);
+  const activityAction = request.method === 'POST' && /^activities\/[1-9]\d*\/(?:register|unregister|cancel|end-early|incident|resume|close-incident|finalize|attendance-sessions(?:\/cancel|\/[1-9]\d*\/open)?|tasks\/[1-9]\d*\/complete)$/.test(path);
   const testAttendance = process.env.NODE_ENV === 'development' && request.method === 'POST' &&
     /^activities\/[1-9]\d*\/attendance-test\/(face|gps)$/.test(path);
+  const studentAttendance = request.method === 'POST' && /^activities\/[1-9]\d*\/attendance\/(prepare|face|gps|confirm)$/.test(path);
   const update = (['PATCH', 'DELETE'].includes(request.method) && /^activities\/[1-9]\d*$/.test(path)) ||
     (request.method === 'PATCH' && /^activities\/[1-9]\d*\/(?:published-details|attendance-sessions)$/.test(path));
   const account = ['GET', 'PATCH'].includes(request.method) && /^users\/[1-9]\d{0,9}$/.test(path);
-  const target = routes.get(`${request.method}:${path}`) ?? ((editor || activityImage || activityPlan || activityRecords || activityAction || update || account || testAttendance) ? path : undefined);
+  const target = routes.get(`${request.method}:${path}`) ?? ((editor || activityImage || activityPlan || activityRecords || attendanceQr || activityAction || update || account || testAttendance || studentAttendance) ? path : undefined);
   if (!target) return Response.json({ code: 'RESOURCE_NOT_FOUND', message: 'Không tìm thấy tài nguyên.' }, { status: 404 });
   const expectedOrigin = `${request.nextUrl.protocol}//${request.headers.get('host')}`;
   if (['POST', 'PATCH', 'DELETE'].includes(request.method) && request.headers.get('origin') !== expectedOrigin) {
@@ -61,6 +63,8 @@ async function forward(request: NextRequest, context: { params: Promise<{ path: 
     const value = request.headers.get(key);
     if (value) headers.set(key, value);
   }
+  const attendanceProof = request.headers.get('x-attendance-proof');
+  if (studentAttendance && attendanceProof) headers.set('x-attendance-proof', attendanceProof);
   try {
     const url = backendUrl(target);
     url.search = request.nextUrl.search;
@@ -68,7 +72,7 @@ async function forward(request: NextRequest, context: { params: Promise<{ path: 
     const importAccounts = target.startsWith('users/import/');
     const uploadActivity = ['PATCH', 'POST'].includes(request.method) && /^activities(?:\/[1-9]\d*)?$/.test(target) &&
       headers.get('content-type')?.startsWith('multipart/form-data');
-    if (uploadActivity || importAccounts || target === 'auth/face/enroll' || target === 'auth/login/face' || (testAttendance && target.endsWith('/face'))) {
+    if (uploadActivity || importAccounts || target === 'auth/face/enroll' || target === 'auth/login/face' || ((testAttendance || studentAttendance) && target.endsWith('/face'))) {
       const authorization = request.headers.get('authorization');
       if (authorization) headers.set('authorization', authorization);
       const upload = await readUploadBody(request, (uploadActivity ? 15 : importAccounts ? 1 : 2) * 1024 * 1024 + (uploadActivity ? 73728 : 8192));

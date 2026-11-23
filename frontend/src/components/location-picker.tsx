@@ -41,7 +41,13 @@ export function LocationPicker(props: Props) {
   </section>;
 }
 
-function MapCanvas({ latitude, longitude, disabled, onChange, target }: Props & { target?: GeocodedPlace }) {
+export function PinnedLocationMap({ latitude, longitude }: { latitude: number; longitude: number }) {
+  return validPoint(latitude, longitude) ? <MapCanvas latitude={latitude} longitude={longitude} disabled preview /> : null;
+}
+
+function MapCanvas({ latitude, longitude, disabled, onChange, target, preview = false }: Pick<Props, 'latitude' | 'longitude' | 'disabled'> & {
+  onChange?: Props['onChange']; target?: GeocodedPlace; preview?: boolean;
+}) {
   const container = useRef<HTMLDivElement>(null);
   const map = useRef<LeafletMap | null>(null);
   const marker = useRef<Marker | null>(null);
@@ -119,19 +125,21 @@ function MapCanvas({ latitude, longitude, disabled, onChange, target }: Props & 
     }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 });
   }
   return <div className="map-picker">
-    <div className="map-preview"><div ref={container} className="leaflet-map-canvas" role="region" aria-label="Bản đồ chọn vị trí hoạt động" />{ready && !disabled && <span className="map-center-target" aria-hidden="true" />}</div>
+    <div className="map-preview"><div ref={container} className="leaflet-map-canvas" role="region" aria-label={preview ? 'Vị trí tổ chức hoạt động' : 'Bản đồ chọn vị trí hoạt động'} />{ready && !disabled && <span className="map-center-target" aria-hidden="true" />}</div>
     {!ready && !error && <p role="status">Đang tải bản đồ…</p>}
     {error && <p role="alert">{error}</p>}{message && <p role="status">{message}</p>}
-    <p className="field-hint">{disabled ? 'Vị trí hoạt động chỉ được xem.' : 'Di chuyển bản đồ hoặc nhấn vào một điểm, rồi ghim để xác nhận vị trí.'}</p>
-    <div className="activity-card-actions">
-      <button type="button" className="button button-primary" disabled={disabled || !ready || locating} onClick={() => {
-        const point = map.current?.getCenter().wrap();
-        if (!point || !validPoint(point.lat, point.lng)) { setError('Vị trí không hợp lệ.'); return; }
-        onChange({ lat: point.lat, lng: point.lng }); setError(''); setMessage('Đã ghim vị trí. Chọn Nháp để lưu thay đổi.');
-      }}><Icon name="location" />Ghim vị trí</button>
-      <button type="button" className="button button-outline" disabled={disabled || !ready || locating} onClick={locate}>{locating ? 'Đang định vị…' : 'Vị trí hiện tại'}</button>
-      {validPoint(latitude, longitude) && <button type="button" className="text-button" disabled={disabled} onClick={() => { onChange(null); setMessage('Đã bỏ ghim. Chọn Nháp để lưu thay đổi.'); }}>Bỏ ghim</button>}
+    {!preview && <p className="field-hint">{disabled ? 'Vị trí hoạt động chỉ được xem.' : 'Di chuyển bản đồ hoặc nhấn vào một điểm, rồi ghim để xác nhận vị trí.'}</p>}
+    {(!preview || error) && <div className="activity-card-actions">
+      {!preview && <>
+        <button type="button" className="button button-primary" disabled={disabled || !ready || locating} onClick={() => {
+          const point = map.current?.getCenter().wrap();
+          if (!point || !validPoint(point.lat, point.lng)) { setError('Vị trí không hợp lệ.'); return; }
+          onChange?.({ lat: point.lat, lng: point.lng }); setError(''); setMessage('');
+        }}><Icon name="location" />Ghim vị trí</button>
+        <button type="button" className="button button-outline" disabled={disabled || !ready || locating} onClick={locate}>{locating ? 'Đang định vị…' : 'Vị trí hiện tại'}</button>
+        {validPoint(latitude, longitude) && <button type="button" className="text-button" disabled={disabled} onClick={() => { onChange?.(null); setMessage('Đã bỏ ghim.'); }}>Bỏ ghim</button>}
+      </>}
       {!ready && error && <button type="button" className="button button-outline" onClick={() => { setError(''); setAttempt((value) => value + 1); }}>Thử lại</button>}
-    </div>
+    </div>}
   </div>;
 }
