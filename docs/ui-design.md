@@ -153,7 +153,7 @@ Các breakpoint là ngưỡng đề xuất; **ưu tiên container queries và k�
 - Nội dung canh giữa theo container và max-width; phần thông báo/tin tức tách rõ, không xếp banner che danh sách hoạt động.
 - Footer nhẹ với thông tin chính thức **chỉ khi có dữ liệu được dự án cung cấp**, tránh tự điền địa chỉ, email hay số điện thoại vào sản phẩm.
 - News Feed sử dụng một cột đọc dễ theo dõi; danh sách hoạt động dùng grid card đều; chi tiết hoạt động có content chính và sidebar tóm tắt/đăng ký trên desktop, **stack** trên mobile.
-- Homepage chia Tin tức bên trái và Hoạt động bên phải thành hai cột bằng nhau, stack trên màn hình nhỏ; không có panel danh mục hoặc nhãn “Không gian cá nhân”/“Khám phá CM UTE”. Navigation gồm Trang chủ (`/`), Tin tức (`/#bang-tin`, vùng chứa cả tin tức và hoạt động), Liên hệ (`/#lien-he`, footer). Menu tài khoản có icon: Hồ sơ, Hoạt động với user/staff hoặc Quản lý tài khoản với admin, Đăng xuất. Tất cả màn dùng chung header/footer public; không có sidebar hệ thống riêng. Hoạt động user gồm ba mục Hoạt động/Kết quả tham gia/Minh chứng; staff gồm Hoạt động/Danh sách hoạt động đã công bố/Minh chứng để duyệt. Chức năng duyệt chưa có API hiển thị chưa khả dụng, không hiển thị minh chứng cá nhân như hàng đợi duyệt. Đề xuất chỉ dành cho khách. Menu hỗ trợ Escape, click ngoài, bàn phím và drawer mobile.
+- Homepage chia Tin tức bên trái và Hoạt động bên phải thành hai cột bằng nhau, stack trên màn hình nhỏ; không có panel danh mục hoặc nhãn “Không gian cá nhân”/“Khám phá CM UTE”. Navigation gồm Trang chủ (`/`), Tin tức (`/#bang-tin`, vùng chứa cả tin tức và hoạt động), Liên hệ (`/#lien-he`, footer). Menu tài khoản Admin có Danh mục và Đăng xuất. Danh mục gồm Tài khoản, Phòng ban và Điểm hoạt động. Bộ lọc tài khoản cập nhật khi nhập từ khóa hoặc chọn vai trò, khoa, khóa học. Các vai trò khác có Hồ sơ và các mục theo quyền. Tất cả màn dùng chung header/footer public; không có sidebar hệ thống riêng. Hoạt động user gồm ba mục Hoạt động/Kết quả tham gia/Minh chứng; staff gồm Hoạt động/Điểm danh/Lịch sử hoạt động/Minh chứng để duyệt. Chức năng duyệt chưa có API hiển thị chưa khả dụng, không hiển thị minh chứng cá nhân như hàng đợi duyệt. Đề xuất chỉ dành cho khách. Menu hỗ trợ Escape, click ngoài, bàn phím và drawer mobile.
 
 ### 5.2. Authentication Layout
 
@@ -173,9 +173,9 @@ Các breakpoint là ngưỡng đề xuất; **ưu tiên container queries và k�
 ### 5.4. Management Layout
 
 - Chuông thông báo nằm ngay bên trái tài khoản ở header, chỉ hiện sau đăng nhập; đọc thông báo không tự đánh dấu đã đọc. Đăng xuất thành công chuyển về `/login`.
-- Tab Hoạt động của Staff chia Khởi tạo và Sắp diễn ra. Khởi tạo ẩn tìm kiếm nhưng vẫn hiện nhãn trạng thái `Khởi tạo`; Sắp diễn ra và Danh sách hoạt động đặt tìm kiếm và bộ lọc trạng thái cùng hàng. Hai tab dùng vùng cuộn riêng, hiển thị hai cột trên màn hình rộng và đưa thêm thẻ vào khi cuộn. Nhãn trạng thái hoạt động có kích thước, viền và góc bo tương tự nút `Xem`, nhưng không phải nút tương tác.
+- Tab Hoạt động của Staff chia Xét duyệt và Đăng kí. Xét duyệt hiển thị trực tiếp các hoạt động chưa công bố đã gửi hồ sơ của Quản lý và ẩn tìm kiếm; Đăng kí và Lịch sử hoạt động đặt tìm kiếm và bộ lọc trạng thái cùng hàng. Hai tab dùng vùng cuộn riêng, hiển thị hai cột trên màn hình rộng và đưa thêm thẻ vào khi cuộn. Nhãn trạng thái hoạt động có kích thước, viền và góc bo tương tự nút `Xem`, nhưng không phải nút tương tác.
 - Form tạo/sửa đặt Nháp và Công bố cạnh tiêu đề nhóm trường. Ảnh và kế hoạch dùng hàng tên tệp, với nút gỡ hiện cả khi chưa có tệp. Xem ảnh trong form mở từ ảnh vừa chọn hoặc ảnh đã lưu. Lightbox ở trang chi tiết đọc ảnh đã lưu, có tiêu đề `Hình ảnh minh họa` và nút `Đóng` trên cùng một hàng, đường phân cách bên dưới; chỉ hiện nút Xem khi ảnh tải được.
-- Liên kết quay về Hoạt động dùng chung component: icon mũi tên trái, nhãn “Quay lại”, đặt phía trên tiêu đề ở cùng container. Menu/tab điều hướng giữ đúng nhãn chức năng và quyền truy cập.
+- Dùng icon mũi tên trái cho liên kết quay về từ trang chi tiết hoặc trang con. Các nút thao tác như Quay về đăng nhập, Quay lại trong hộp thoại và Xác nhận dùng nhãn văn bản. Liên kết quay về Hoạt động đặt phía trên tiêu đề ở cùng container. Menu/tab điều hướng giữ đúng nhãn chức năng và quyền truy cập.
 - Biểu mẫu lịch dùng “Chọn vị trí” thay nhập kinh/vĩ độ. Leaflet 1.9.4 hiển thị nền OpenStreetMap và nút Ghim vị trí, không cần Google Maps key; click hoặc di chuyển bản đồ/GPS chỉ chọn tâm tạm, nhấn Ghim mới cập nhật tọa độ biểu mẫu. GPS chỉ xin quyền sau thao tác, không thay thế xác minh điểm danh. Lỗi tải, hết thời gian hoặc từ chối GPS phải có trạng thái rõ; giữ nguyên tọa độ đã lưu. Trạng thái chỉ xem khóa ghim, GPS và bỏ ghim. Tải bản đồ khi mở bộ chọn, giữ attribution hiển thị, dùng HTTPS và cache mặc định trình duyệt; không prefetch/offline tiles. Nguồn tile công cộng là best-effort, phải tuân Tile Usage Policy của OSM; có thể đổi nguồn/attribution qua cấu hình triển khai khi cần.
 - Khi staff sửa trường Địa điểm, tìm bằng Photon sau 1 giây ngừng nhập (3–200 ký tự), tự mở bản đồ và chuyển tâm tới gợi ý đầu tiên; hiển thị tối đa 5 gợi ý để chọn lại. Chọn một gợi ý thay nội dung trường Địa điểm bằng địa chỉ của gợi ý và chuyển tâm bản đồ, không tự tìm lại địa chỉ vừa chọn. Chỉ ghim mới cập nhật tọa độ. Sửa địa điểm bỏ tọa độ đang ghim trong biểu mẫu để tránh lưu nhầm vị trí cũ; vẫn phải Lưu nháp để thay đổi database. Không tự tìm lại địa chỉ đã lưu khi mở biểu mẫu hoặc ở chế độ chỉ xem. Hủy truy vấn cũ, timeout 8 giây, cache tối đa 50 địa chỉ/5 phút trong trình duyệt; không có kết quả/lỗi phải hiển thị rõ và vẫn cho chọn trực tiếp. Photon public chỉ phù hợp mức dùng vừa phải, không có SLA; có thể đổi endpoint Photon qua cấu hình, không dùng Nominatim public để autocomplete.
 
@@ -221,14 +221,14 @@ Các breakpoint là ngưỡng đề xuất; **ưu tiên container queries và k�
 | `DateTimePicker` | Hiển thị giờ VN, khóa giá trị sai bằng cả UI và server; khi thiếu thư viện tốt dùng native input có label rõ |
 | `Card` | Border nhẹ, spacing đều, footer action riêng; tránh nhồi quá nhiều metadata |
 | `Table` | Header rõ, alignment thống nhất, thao tác theo từng row, sort/filter có mô tả, scroll riêng trên mobile |
-| `Tabs` | Tab list scroll ngang riêng khi cần, nhãn không cắt vô nghĩa, trạng thái hiện tại rõ |
+| `Tabs` | Tab có viền bo góc. Tab đang chọn dùng nền xanh đậm và chữ trắng. Tab list scroll ngang riêng khi cần, nhãn không cắt vô nghĩa |
 | `Badge` | Nhãn trạng thái tiếng Việt + màu; không phân biệt chỉ bằng màu |
 | `Modal/AlertDialog` | Tiêu đề + tóm tắt ảnh hưởng + nút “Hủy” và nút quyết định; focus trap, Escape nếu an toàn |
 | `Toast/Alert` | Thông báo ngắn tiếng Việt, không tuyên bố thành công trước commit; lỗi quan trọng vẫn xuất hiện trong trang |
 | `FileUpload` | Loại file, dung lượng, trạng thái upload, preview, lỗi theo field; không hiển thị đường dẫn private thật |
 | `Skeleton/EmptyState` | Kích thước gần dữ liệu thật, mô tả rõ, chỉ đưa CTA khi được phép |
 | `Pagination/InfiniteScroll` | Danh sách nghiệp vụ 10/trang theo `architecture.md`; News Feed/thông báo tải thêm và giữ dữ liệu cũ khi lỗi |
-| `NotificationBell` | Badge chưa đọc, dropdown 5 item mới, xem tất cả 10 item đầu và tải thêm; không tự đánh dấu đọc khi chỉ mở |
+| `NotificationBell` | Tiêu đề và nút đánh dấu đã đọc nằm trên đường phân cách với nội dung ở mọi trạng thái. Badge chưa đọc, dropdown 5 item mới, xem tất cả 10 item đầu và tải thêm; không tự đánh dấu đọc khi chỉ mở |
 | `Map/LocationInput` | Map có placeholder khi lỗi; luôn kèm trường tọa độ/địa chỉ cần thiết và trạng thái không được cấp quyền |
 | `QR/CameraPreview` | Preview rõ, countdown và hướng dẫn quyền; đóng phiên phải ngừng thể hiện QR như đang hợp lệ |
 
@@ -242,14 +242,15 @@ Bảng này xác định **bố cục và tương tác trực quan**, không đ�
 
 | Màn hình | Grid/bố cục chính | Trọng tâm UX |
 |---|---|---|
-| `UI-ACC-01` Tạo/import tài khoản | Filter bar → table full width; import wizard preview bảng | Hiện lỗi theo dòng, kết quả nhập và trạng thái email riêng |
+| `UI-ACC-01` Tạo/import tài khoản | Hai khối Quản lý tài khoản và Danh sách tải lên dùng chung kiểu tiêu đề và đường phân cách với Chi tiết hoạt động. Hai khối rộng và cao bằng nhau khi đặt cạnh nhau, xếp chồng trên màn hình nhỏ. Bảng cuộn trong khung khi dữ liệu dài | Khi chưa chọn tệp, Xác nhận ở form tạo tài khoản thủ công. Khi đã chọn tệp, form chỉ khả dụng sau khi chọn mã số định danh của một dòng đã kiểm tra. Xác nhận ở form cập nhật dòng trong danh sách và kiểm tra lại lỗi. Xác nhận dưới danh sách mở hộp thoại liệt kê STT đã chỉnh sửa trước khi nhập cả lô |
 | `UI-ACC-02` Kích hoạt/FaceIO/login | Card đơn cột, step indicator | Tách password và FaceIO; camera/permission/error rõ |
 | `UI-ACC-03` Phục hồi/Session/hồ sơ | Form một cột; hồ sơ chia nhóm khi đủ rộng | Thông báo trung tính khi khôi phục, xác nhận thao tác nhạy cảm |
-| `UI-ACC-04` Khóa/đổi role | Account detail + các hành động phân quyền | Confirm modal, lý do bị chặn có thể hiểu được |
+| `UI-ACC-04` Chi tiết và chỉnh sửa tài khoản | Danh sách có Mã số định danh, Họ và tên, Email, Trạng thái. Bấm mã số để mở chi tiết. Form chỉnh sửa dùng lưới hai cột khi đủ rộng | Thông tin khoa, khóa học và vai trò hiển thị ở chi tiết. Hành động phân quyền có hộp thoại xác nhận và lý do bị chặn |
+| `UI-ACC-05` Phòng ban | Bảng gồm Mã đơn vị, Tên đơn vị, Trưởng đơn vị, Phó đơn vị và Thao tác | Cột Thao tác mở hộp thoại xác nhận xóa. Hai tab con Đơn vị chuyên môn và Đơn vị chức năng lọc bảng theo loại. Nút Tạo đơn vị mở popup nhập tên, mã, loại và hiển thị hai chức trách đang trống. Bấm mã đơn vị để mở popup thông tin. Popup thông tin dùng chung bố cục với popup tạo, cho phép sửa tên và hiển thị mã và loại đơn vị. Hai chức trách dùng danh sách tài khoản thuộc đúng đơn vị theo vai trò tương ứng. Admin có thể sửa trưởng/phó cho khoa và phòng ban chức năng. Form tài khoản cán bộ chức năng cho phép chọn đơn vị công tác |
 | `UI-ACT-01` Danh sách/chi tiết hoạt động | Card grid 1/2/3 cột; detail 8/4 ở desktop | Thông tin lịch, địa điểm, sức chứa và CTA dễ thấy |
-| `UI-ACT-02` Tạo/sửa/import draft | Form grid tối đa 2 cột + section full row | Nút lưu nháp riêng publish, cảnh báo thay đổi chưa lưu chỉ khi rời trang; thao tác bản đồ, liên kết trong cùng trang và mở tab mới không hỏi xác nhận |
+| `UI-ACT-02` Tạo/sửa hồ sơ xét duyệt | Form grid tối đa 2 cột + section full row | Gửi xét duyệt với phạm vi, kế hoạch bắt buộc và công văn tùy chọn; cảnh báo thay đổi chưa lưu khi rời trang |
 | `UI-ACT-03` Phân công BTC tạm | Các hàng nhiệm vụ có thể stack; Combobox | Cảnh báo dữ liệu chỉ lưu trên trình duyệt, validate từng row |
-| `UI-ACT-04` Xem trước/publish | Preview sections + action bar rõ | Kiểm thông tin và lỗi trước công bố, giữ draft khi lỗi |
+| `UI-ACT-04` Xem trước/xét duyệt/công bố | Hồ sơ có lịch sử và liên kết từ chuông | Chỉ đọc khi chờ; hiển thị lý do từ chối; công bố sau khi duyệt đúng phiên bản |
 | `UI-ACT-05` Sửa/sự cố/hủy/kết thúc | Detail với status timeline và actions theo quyền | Hành động nguy hiểm dùng confirm, không ẩn lý do lỗi |
 | `UI-ASG-01` Nhiệm vụ của tôi | List/table, task detail theo trạng thái | Các nút tiến độ/review xuất hiện đúng quyền |
 | `UI-PRP-01` Đề xuất công khai | Form 1 cột, tối đa 2 cột với field ngắn | Nhãn đầy đủ, chống gửi lặp, trạng thái tiếp nhận |

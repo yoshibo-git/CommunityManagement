@@ -1,5 +1,8 @@
 import { activityStatusLabel } from '@/lib/workspace';
 
-export function ActivityStatusLabel({ status }: { status: string }) {
-  return <span className="status-label activity-status-label" data-status={status}>{activityStatusLabel(status)}</span>;
+const reviewLabels: Record<string, string> = { pending: 'Chờ xét duyệt', approved: 'Đã duyệt', rejected: 'Bị từ chối' };
+
+export function ActivityStatusLabel({ status, reviewStatus }: { status: string; reviewStatus?: string | null }) {
+  const label = status === 'draft' && reviewStatus ? reviewLabels[reviewStatus] : undefined;
+  return <span className="status-label activity-status-label" data-status={status}>{label ?? activityStatusLabel(status)}</span>;
 }

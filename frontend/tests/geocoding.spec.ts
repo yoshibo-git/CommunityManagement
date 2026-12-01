@@ -1,16 +1,25 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type Request } from '@playwright/test';
 
 const endpoint = 'https://photon.komoot.io/api/**';
 const feature = (name: string, lat: number, lng: number) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [lng, lat] }, properties: { name, city: 'Đà Nẵng', country: 'Việt Nam' } });
+function submittedDraft(request: Request) {
+  const content = request.postData()?.match(/name="draft"\r\n\r\n([^\r\n]+)/)?.[1];
+  expect(content).toBeTruthy();
+  return JSON.parse(content!);
+}
 async function editor(page: Page) {
   await page.route('https://tile.openstreetmap.org/**', (route) => route.fulfill({ contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jWZkAAAAASUVORK5CYII=', 'base64') }));
   await page.goto('/login');
-  await page.getByLabel('Mã sinh viên / Mã nhân sự').fill('canbo1');
+  await page.getByLabel('Mã số định danh').fill(process.env.CM_REVIEW_TEST_DATABASE_URL ? 'staff' : 'canbo1');
   await page.getByLabel('Mật khẩu', { exact: true }).fill(process.env.TEST_ACCOUNT_PASSWORD!);
   await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
   await expect(page).toHaveURL('/');
   await page.goto('/system?view=activities&editor=new');
   await page.getByLabel('Tên hoạt động', { exact: true }).fill('Geocoder interface test');
+  await page.getByLabel('Phạm vi tham gia').selectOption('toan_truong');
+  await page.locator('input[type=file][accept=".pdf,.xls,.xlsx"]').last().setInputFiles({
+    name: 'ke-hoach.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n%%EOF'),
+  });
   await page.getByRole('button', { name: 'Lịch và địa điểm', exact: true }).click();
 }
 
@@ -31,24 +40,24 @@ test('address suggestions move the map and selecting a result saves its address 
   await expect(pin).toBeEnabled();
   await page.route('**/api/backend/activities', (route) => route.fulfill({ status: 503, json: { message: 'Dịch vụ tạm thời không khả dụng.' } }));
   const unpinned = page.waitForRequest((request) => request.method() === 'POST' && request.url().endsWith('/api/backend/activities'));
-  await page.getByRole('button', { name: 'Nháp', exact: true }).click();
-  expect((await unpinned).postDataJSON().latitude).toBeNull();
-  await expect(page.getByRole('button', { name: 'Nháp', exact: true })).toBeEnabled();
+  await page.getByRole('button', { name: 'Gửi xét duyệt', exact: true }).click();
+  expect(submittedDraft(await unpinned).latitude).toBeNull();
+  await expect(page.getByRole('button', { name: 'Gửi xét duyệt', exact: true })).toBeEnabled();
   // The first suggested result automatically moved the map before any result button was clicked.
   await pin.click();
   const first = page.waitForRequest((request) => request.method() === 'POST' && request.url().endsWith('/api/backend/activities'));
-  await page.getByRole('button', { name: 'Nháp', exact: true }).click();
-  const firstPoint = (await first).postDataJSON();
+  await page.getByRole('button', { name: 'Gửi xét duyệt', exact: true }).click();
+  const firstPoint = submittedDraft(await first);
   expect(firstPoint.latitude).toBeCloseTo(16.075, 6); expect(firstPoint.longitude).toBeCloseTo(108.18, 6);
-  await expect(page.getByRole('button', { name: 'Nháp', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Gửi xét duyệt', exact: true })).toBeEnabled();
   await address.fill('Cơ sở khác, Đà Nẵng');
   await results.getByRole('button', { name: /Cơ sở hai/ }).focus();
   await page.keyboard.press('Enter');
   await expect(address).toHaveValue('Cơ sở hai, Đà Nẵng, Việt Nam');
   await expect(results.getByRole('button', { name: /Cơ sở hai/ })).toHaveAttribute('aria-pressed', 'true');
   const second = page.waitForRequest((request) => request.method() === 'POST' && request.url().endsWith('/api/backend/activities'));
-  await page.getByRole('button', { name: 'Nháp', exact: true }).click();
-  const secondPoint = (await second).postDataJSON();
+  await page.getByRole('button', { name: 'Gửi xét duyệt', exact: true }).click();
+  const secondPoint = submittedDraft(await second);
   expect(secondPoint.location).toBe('Cơ sở hai, Đà Nẵng, Việt Nam');
   expect(secondPoint.latitude).toBeCloseTo(16.04, 6); expect(secondPoint.longitude).toBeCloseTo(108.24, 6);
   expect(secondPoint.locationNote).toBeNull();

@@ -64,7 +64,7 @@ export function ChangePasswordForm() {
       </div>
     </fieldset>
     {error && <p className="form-error" role="alert">{error}</p>}
-    <div className="activity-card-actions">
+    <div className="activity-card-actions profile-form-actions">
       <button className="button button-primary" type="submit" disabled={pending}>{pending ? 'Đang đổi mật khẩu…' : 'Đổi mật khẩu'}</button>
     </div>
   </form>;

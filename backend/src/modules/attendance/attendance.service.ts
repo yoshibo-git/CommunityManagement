@@ -1,9 +1,10 @@
+import { canFinalizeActivity } from '../activities/activity-scope';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { beforeRegistrationDeadline } from '../../common/registration-deadline';
 import { PrismaService, type TransactionContext } from '../../prisma/prisma.service';
 import type { chi_tiet_hoat_dong } from '../../generated/prisma/client';
-import { AuthService, Principal } from '../auth/auth.service';
+import { isStudentRole, AuthService, Principal } from '../auth/auth.service';
 import { issueAttendanceQr, readAttendanceQr } from './attendance-qr';
 import { checkoutGraceMs, maxAttendanceRadius, validateSessionStart, validateSessionWindow, type SessionConfigurationDto } from './attendance-configuration';
 
@@ -121,7 +122,7 @@ export class AttendanceService {
   }
 
   async validateQrLink(user: Principal, activityId: number, token: string) {
-    if (user.role !== 'user' || user.type !== 'student') throw new ForbiddenException();
+    if (!isStudentRole(user.role) || user.type !== 'student') throw new ForbiddenException();
     const id = readAttendanceQr(token, Date.now());
     if (!id) throw new BadRequestException({ code: 'QR_EXPIRED', message: 'Mã QR không hợp lệ hoặc đã hết hạn.' });
     const session = await this.prisma.phien_diem_danh.findFirst({
@@ -142,7 +143,7 @@ export class AttendanceService {
   }
 
   async prepareFromActivity(user: Principal, activityId: number, sessionId?: number) {
-    if (user.role !== 'user' || user.type !== 'student') throw new ForbiddenException();
+    if (!isStudentRole(user.role) || user.type !== 'student') throw new ForbiddenException();
     if (!Number.isSafeInteger(activityId) || activityId < 1 || activityId > 4294967295) throw new BadRequestException();
     const now = new Date();
     const sessions = await this.prisma.phien_diem_danh.findMany({
@@ -193,7 +194,7 @@ export class AttendanceService {
     const { sessionId, gps } = await this.auth.claimAttendanceProof(user, activityId, proof);
     const location = JSON.parse(gps) as AttendanceLocation;
     return this.prisma.runInTransaction(async (tx) => {
-      const student = await this.auth.lockForWrite(tx, user, 'user');
+      const student = await this.auth.lockForWrite(tx, user, user.role);
       if (student.loai_nguoi_dung !== 'student') throw new ForbiddenException();
       await tx.$queryRaw`SELECT id_hoat_dong FROM hoat_dong WHERE id_hoat_dong = ${activityId} FOR UPDATE`;
       const session = await this.readOpenAttendanceSession(tx, user, activityId, sessionId);
@@ -212,7 +213,7 @@ export class AttendanceService {
   }
 
   private async readAttendanceTestActivity(user: Principal, id: number) {
-    if (process.env.NODE_ENV !== 'development' || user.role !== 'user' || user.type !== 'student') throw new ForbiddenException();
+    if (process.env.NODE_ENV !== 'development' || !isStudentRole(user.role) || user.type !== 'student') throw new ForbiddenException();
     if (!Number.isSafeInteger(id) || id < 1 || id > 4294967295) throw new BadRequestException();
     const now = new Date();
     const activity = await this.prisma.hoat_dong.findFirst({
@@ -283,12 +284,13 @@ export class AttendanceService {
   }
 
   async readResults(user: Principal, id: number) {
-    if (user.role !== 'staff') throw new ForbiddenException();
+    if (user.role !== 'staff' && user.role !== 'can_bo_chuc_nang' && user.role !== 'can_bo_khoa') throw new ForbiddenException();
     if (!Number.isSafeInteger(id) || id < 1 || id > 4294967295) throw new BadRequestException();
 
+    const officer = await this.prisma.nguoi_dung.findUnique({ where: { id_nguoi_dung: user.id }, include: { vai_tro: true } });
     const activity = await this.prisma.hoat_dong.findFirst({
       where: { id_hoat_dong: id, trang_thai: { in: ['progress', 'pending_issues', 'issues', 'pending_completed', 'completed', 'cancelled'] } },
-      select: { dang_ky_hoat_dong: {
+      select: { pham_vi: true, id_khoa: true, id_nguoi_tao: true, trang_thai: true, dang_ky_hoat_dong: {
         orderBy: { nguoi_dung: { ten_dang_nhap: 'asc' } },
         select: {
           nguoi_dung: { select: { ten_dang_nhap: true, ho_ten: true, khoa: { select: { ten_khoa: true } } } },
@@ -300,6 +302,9 @@ export class AttendanceService {
       } },
     });
     if (!activity) throw new NotFoundException();
+    if (!officer || officer.trang_thai !== 'active' || (user.role === 'staff'
+      ? officer.vai_tro.ten_vai_tro !== 'staff' || activity.id_nguoi_tao !== user.id
+      : !canFinalizeActivity(officer, activity))) throw new ForbiddenException();
     return { items: activity.dang_ky_hoat_dong.map(({ nguoi_dung: student, ket_qua_diem_danh: results }) => ({
       username: student.ten_dang_nhap,
       name: student.ho_ten,
@@ -326,6 +331,9 @@ export class AttendanceService {
     const draft = activity.trang_thai === 'draft';
     const upcoming = ['published', 'pending'].includes(activity.trang_thai);
     if ((draft || upcoming) && activity.id_nguoi_tao !== user.id) throw new ForbiddenException();
+    if (draft && await tx.yeu_cau_duyet_hoat_dong.findFirst({ where: { id_hoat_dong: id, trang_thai: 'pending' } })) {
+      throw new ConflictException('Hồ sơ đang chờ xét duyệt.');
+    }
     const lateCheckout = detail && activity.trang_thai === 'pending_completed' && type === 'check_out' &&
       now < detail.thoi_gian_ket_thuc.getTime() + checkoutGraceMs;
     const inAllowedWindow = detail && (draft || lateCheckout || (upcoming

@@ -1,6 +1,8 @@
 export type SystemActivity = {
   imageUrl?: string | null;
   locationNote?: string | null;
+  reviewStatus?: string | null;
+  reviewedInternal?: boolean;
   id: number; name: string; status: string; ownerId?: number; description: string | null; startAt: string | null; endAt: string | null;
   location: string | null; requiresCheckout: boolean; capacity: number | null; registrations: number; points: number;
   registrationStatus: string | null; awardedPoints: number;
@@ -13,21 +15,25 @@ export type SystemActivity = {
 export type WorkspaceData = {
   serverTime: string;
   lateRegistrationTesting?: boolean;
-  user: { id: number; name: string; username: string; email: string; phone: string | null; faculty: string; role: 'user' | 'staff' | 'admin'; type: string | null };
+  user: { id: number; name: string; username: string; email: string; phone: string | null; faculty: string; facultyId: string | null; departmentId: string | null; role: 'user' | 'sinh_vien' | 'staff' | 'admin' | 'can_bo_chuc_nang' | 'can_bo_khoa'; type: string | null };
   accounts: { id_nguoi_dung: number; ten_dang_nhap: string; ho_ten: string; email: string; trang_thai: string; vai_tro: { ten_vai_tro: string } }[];
   activities: SystemActivity[];
-  notifications: { id: number; title: string; content: string; createdAt: string; read: boolean }[];
+  notifications: { id: number; reviewId: number | null; title: string; content: string; createdAt: string; read: boolean }[];
   evidence: { id: number; name: string; organization: string | null; date: string | null; status: string; reason: string | null; points: number }[];
 };
 
+export const isStudentRole = (role: WorkspaceData['user']['role']) => role === 'user' || role === 'sinh_vien';
+export const isReviewOfficer = (user: WorkspaceData['user']) =>
+  (user.role === 'can_bo_khoa' && !!user.facultyId && (user.type === 'truong_khoa' || user.type === 'pho_khoa')) ||
+  (user.role === 'can_bo_chuc_nang' && !!user.departmentId && (user.type === 'truong_phong_ctsv' || user.type === 'pho_phong_ctsv'));
+
 export const workspaceViews = {
-  accounts: 'Quản lý tài khoản',
+  accounts: 'Danh mục',
   activities: 'Hoạt động',
   registrations: 'Kết quả tham gia',
-  published: 'Danh sách hoạt động',
+  published: 'Lịch sử hoạt động',
   evidenceReview: 'Minh chứng',
   attendance: 'Điểm danh',
-  activityReview: 'Đánh giá',
   statistics: 'Thống kê của tôi',
   evidence: 'Minh chứng',
   tasks: 'Nhiệm vụ của tôi',
@@ -60,6 +66,7 @@ export function userActivityGroup(activity: SystemActivity, now: number, lateReg
       (activity.status === 'published' && lateRegistration)) return 'registration';
   }
   if (activity.status !== 'pending' && canRegisterForActivity(activity, now, lateRegistration)) return 'registration';
+  if (activity.reviewedInternal && ['published', 'pending', 'progress'].includes(activity.status)) return 'registration';
   return null;
 }
 

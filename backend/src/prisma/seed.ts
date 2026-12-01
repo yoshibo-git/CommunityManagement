@@ -2,7 +2,10 @@ import { PrismaService } from './prisma.service';
 
 export async function seedRoles(prisma: PrismaService) {
   await prisma.runInTransaction(async (tx) => {
-    for (const [code, previous, label] of [['user', 'Người dùng cuối', 'Người dùng'], ['staff', 'Quản lý', 'Quản lý'], ['admin', 'Admin', 'Admin']]) {
+    for (const [code, previous, label] of [
+      ['user', 'Người dùng cuối', 'Người dùng'], ['staff', 'Quản lý', 'Quản lý'], ['admin', 'Admin', 'Admin'],
+      ['sinh_vien', 'sinh_vien', 'Sinh viên'], ['can_bo_chuc_nang', 'can_bo_chuc_nang', 'Cán bộ chức năng'], ['can_bo_khoa', 'can_bo_khoa', 'Cán bộ khoa'],
+    ]) {
       const matches = await tx.vai_tro.findMany({ where: { ten_vai_tro: { in: [code, previous] } } });
       if (matches.length > 1) throw new Error('Conflicting role records require review.');
       if (matches[0]) {
@@ -11,6 +14,7 @@ export async function seedRoles(prisma: PrismaService) {
         }
       } else await tx.vai_tro.create({ data: { ten_vai_tro: code, mo_ta: label } });
     }
+    await tx.phong_ban.upsert({ where: { id_phong_ban: 'CTSV' }, update: {}, create: { id_phong_ban: 'CTSV', ten_phong_ban: 'Phòng CTSV' } });
   });
 }
 
@@ -20,7 +24,7 @@ if (require.main === module) {
     try {
       await prisma.onModuleInit();
       await seedRoles(prisma);
-      console.log('Đã bảo đảm ba vai trò hệ thống tồn tại.');
+      console.log('Đã bảo đảm các vai trò hệ thống tồn tại.');
     } finally {
       await prisma.$disconnect();
     }

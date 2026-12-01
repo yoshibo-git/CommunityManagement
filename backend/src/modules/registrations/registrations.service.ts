@@ -1,7 +1,8 @@
+import { studentActivityScope } from '../activities/activity-scope';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { beforeRegistrationDeadline, lateRegistrationTestingEnabled } from '../../common/registration-deadline';
 import { PrismaService } from '../../prisma/prisma.service';
-import { AuthService, Principal } from '../auth/auth.service';
+import { isStudentRole, AuthService, Principal } from '../auth/auth.service';
 
 @Injectable()
 export class RegistrationsService {
@@ -39,10 +40,10 @@ export class RegistrationsService {
   }
 
   async unregister(principal: Principal, activityId: number) {
-    if (principal.role !== 'user') throw new ForbiddenException();
+    if (!isStudentRole(principal.role)) throw new ForbiddenException();
     if (!Number.isSafeInteger(activityId) || activityId < 1 || activityId > 4294967295) throw new BadRequestException();
     return this.prisma.runInTransaction(async (tx) => {
-      const user = await this.auth.lockForWrite(tx, principal, 'user');
+      const user = await this.auth.lockForWrite(tx, principal, principal.role);
       if (user.loai_nguoi_dung !== 'student') throw new ForbiddenException();
       await tx.$queryRaw`SELECT id_hoat_dong FROM hoat_dong WHERE id_hoat_dong = ${activityId} FOR UPDATE`;
       const activity = await tx.hoat_dong.findUnique({
@@ -68,16 +69,16 @@ export class RegistrationsService {
   }
 
   async register(principal: Principal, activityId: number) {
-    if (principal.role !== 'user') throw new ForbiddenException();
+    if (!isStudentRole(principal.role)) throw new ForbiddenException();
     if (!Number.isSafeInteger(activityId) || activityId < 1 || activityId > 4294967295) throw new BadRequestException();
 
     return this.prisma.runInTransaction(async (tx) => {
-      const user = await this.auth.lockForWrite(tx, principal, 'user');
+      const user = await this.auth.lockForWrite(tx, principal, principal.role);
       if (user.loai_nguoi_dung !== 'student') throw new ForbiddenException();
 
       await tx.$queryRaw`SELECT id_hoat_dong FROM hoat_dong WHERE id_hoat_dong = ${activityId} FOR UPDATE`;
-      const activity = await tx.hoat_dong.findUnique({
-        where: { id_hoat_dong: activityId },
+      const activity = await tx.hoat_dong.findFirst({
+        where: { id_hoat_dong: activityId, OR: studentActivityScope(user) },
         select: {
           trang_thai: true, gioi_han_dang_ky: true,
           chi_tiet_hoat_dong: { select: {

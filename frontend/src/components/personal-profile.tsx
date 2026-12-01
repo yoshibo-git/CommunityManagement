@@ -14,13 +14,7 @@ export function PersonalProfile({ user }: { user: WorkspaceData['user'] }) {
   const type = user.type === 'student' ? 'Sinh viên' : user.type === 'staff' ? 'Cán bộ' : 'Chưa xác định';
 
   return <section className="surface profile-card">
-    <div className="profile-header">
-      <h2>Thông tin cá nhân</h2>
-      {!editing && <button type="button" className="button button-outline" onClick={() => {
-        setDraft(phone ?? '');
-        setEditing(true);
-      }}>Chỉnh sửa</button>}
-    </div>
+    <div className="profile-header"><h2>Thông tin cá nhân</h2></div>
     <form onSubmit={async (event) => {
       event.preventDefault();
       if (!editing || pending) return;
@@ -60,13 +54,19 @@ export function PersonalProfile({ user }: { user: WorkspaceData['user'] }) {
         <div><dt>Khoa</dt><dd>{user.faculty || 'Chưa phân khoa'}</dd></div>
       </dl>
       {error && <p className="form-error" role="alert">{error}</p>}
-      {editing && <div className="activity-card-actions">
-        <button className="button button-primary" type="submit" disabled={pending}>{pending ? 'Đang lưu…' : 'Lưu'}</button>
-        <button className="button button-outline" type="button" disabled={pending} onClick={() => {
-          setError('');
-          setEditing(false);
-        }}>Quay lại</button>
-      </div>}
+      <div className="activity-card-actions profile-form-actions">
+        {editing ? <>
+          <button className="button button-primary" type="submit" disabled={pending}>{pending ? 'Đang lưu…' : 'Lưu'}</button>
+          <button className="button button-outline" type="button" disabled={pending} onClick={() => {
+            setError('');
+            setEditing(false);
+          }}>Đóng</button>
+        </> : <button type="button" className="button button-primary" onClick={(event) => {
+          event.preventDefault();
+          setDraft(phone ?? '');
+          setEditing(true);
+        }}>Chỉnh sửa</button>}
+      </div>
     </form>
   </section>;
 }

@@ -50,14 +50,14 @@ test('system seed is idempotent, removes only old fixtures and preserves passwor
   process.env.SEED_ACCOUNT_PASSWORD = password;
   try { await seedSystem(db); await seedSystem(db); } finally { delete process.env.SEED_ACCOUNT_PASSWORD; }
   assert.deepEqual(await snapshot(), before);
-  assert.deepEqual(before.roles.map((r) => r.ten_vai_tro).sort(), ['admin', 'staff', 'user']);
+  assert.deepEqual(before.roles.map((r) => r.ten_vai_tro).sort(), ['admin', 'can_bo_chuc_nang', 'can_bo_khoa', 'sinh_vien', 'staff', 'user']);
   assert.equal(await db.nguoi_dung.count({ where: { ten_dang_nhap: { startsWith: 'cm_preview_' } } }), 0);
   assert.equal(await db.hoat_dong.count({ where: { ten_hoat_dong: { startsWith: '[Mẫu]' } } }), 0);
   assert.equal(new Set(before.users.map((u) => u.mat_khau)).size, before.users.length);
 });
 
 test('all three credentials issue HttpOnly sessions; backend alone determines roles and scopes accounts', async () => {
-  for (const [username, role] of [['sinhvien1', 'user'], ['canbo1', 'staff'], ['admin1', 'admin']]) {
+  for (const [username, role] of [['sinhvien1', 'sinh_vien'], ['canbo1', 'staff'], ['admin1', 'admin']]) {
     const response = await login(username);
     assert.equal(response.status, 201);
     assert.equal((await response.json()).role, role);
@@ -69,7 +69,7 @@ test('all three credentials issue HttpOnly sessions; backend alone determines ro
     assert.equal(workspace.status, 200);
     const body = await workspace.json();
     assert.equal(body.user.role, role);
-    assert.equal(body.accounts.length, role === 'admin' ? 3 : 0);
+    assert.equal(body.accounts.length, role === 'admin' ? 2 : 0);
     assert.equal(JSON.stringify(body).includes('mat_khau'), false);
     assert.equal((await request('auth/logout', { method: 'POST', headers: { ...headers(sid), Origin: origin, 'Content-Type': 'application/json' }, body: '{}' })).status, 201);
     assert.equal((await request('auth/session', { headers: headers(sid) })).status, 401);
@@ -196,8 +196,9 @@ test('draft API validates role, owner, dates, revision and every non-draft state
     assert.equal((await write(student, 'activities', { name: 'Forbidden' })).status, 403);
     assert.equal((await write(admin, 'activities', { name: 'Forbidden' })).status, 403);
     assert.equal((await write(staff, 'activities', { name: ' ', role: 'staff' })).status, 400);
-    const response = await write(staff, 'activities', { name: `draft-${randomUUID()}` });
-    assert.equal(response.status, 201); id = (await response.json()).id;
+    assert.equal((await write(staff, 'activities', { name: 'New draft' })).status, 400);
+    const manager = await db.nguoi_dung.findUniqueOrThrow({ where: { ten_dang_nhap: 'canbo1' } });
+    id = (await db.hoat_dong.create({ data: { ten_hoat_dong: `draft-${randomUUID()}`, id_nguoi_tao: manager.id_nguoi_dung } })).id_hoat_dong;
     assert.equal(await db.chi_tiet_hoat_dong.count({ where: { id_hoat_dong: id } }), 0);
     let editor = await (await request(`activities/${id}/editor`, { headers: headers(staff) })).json();
     const body = { name: 'Updated draft', points: 5, requiresCheckout: false, revision: editor.revision, startAt: '2027-02-01T01:00:00Z', endAt: '2027-02-01T04:00:00Z', latitude: 0, longitude: 0, location: 'Campus' };
@@ -241,7 +242,7 @@ test('credential changes between session guard and SQL write fail closed without
   const before = await db.hoat_dong.count();
   try {
     await db.nguoi_dung.update({ where: { id_nguoi_dung: user.id_nguoi_dung }, data: { mat_khau: await hashPassword('changed-password') } });
-    await assert.rejects(app.get(ActivitiesService).save(principal, { name: 'Must not exist', points: 0, requiresCheckout: false }), (error) => error.getStatus() === 401);
+    await assert.rejects(app.get(ActivitiesService).save(principal, { name: 'Must not exist', points: 0, requiresCheckout: false, submitReview: true, submissionId: randomUUID() }), (error) => error.getStatus() === 401);
     assert.equal(await db.hoat_dong.count(), before);
   } finally { await db.nguoi_dung.update({ where: { id_nguoi_dung: user.id_nguoi_dung }, data: { mat_khau: user.mat_khau } }); }
 });

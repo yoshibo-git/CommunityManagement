@@ -1,4 +1,5 @@
 'use client';
+import Link from 'next/link';
 
 import { useEffect, useRef, useState } from 'react';
 import { useAuth } from './auth-context';
@@ -78,7 +79,7 @@ export function NotificationBell() {
           {marking ? 'Đang đánh dấu…' : 'Đánh dấu tất cả đã đọc'}
         </button>
       </div>
-      {loading ? <p role="status">Đang tải thông báo…</p> : error ? <p role="alert">Không thể tải thông báo. Vui lòng tải lại trang.</p> : items.length ? <ul>{items.map((item) => <li key={item.id}><strong>{item.title}</strong><p>{item.content}</p><time dateTime={item.createdAt}>{new Intl.DateTimeFormat('vi-VN', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date(item.createdAt))}</time></li>)}</ul> : <p>Chưa có thông báo.</p>}
+      {loading ? <p role="status">Đang tải thông báo…</p> : error ? <p role="alert">Không thể tải thông báo. Vui lòng tải lại trang.</p> : items.length ? <ul>{items.map((item) => <li key={item.id}><strong>{item.reviewId ? <Link href={`/system?review=${item.reviewId}`} onClick={() => setOpen(false)}>{item.title}</Link> : item.title}</strong><p>{item.content}</p><time dateTime={item.createdAt}>{new Intl.DateTimeFormat('vi-VN', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date(item.createdAt))}</time></li>)}</ul> : <p>Chưa có thông báo.</p>}
     </section>}
   </div>;
 }

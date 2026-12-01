@@ -8,7 +8,7 @@ async function tileImages(page: Page) {
 }
 async function editor(page: Page, id = 'new') {
   await page.goto('/login');
-  await page.getByLabel('Mã sinh viên / Mã nhân sự').fill('canbo1');
+  await page.getByLabel('Mã số định danh').fill('canbo1');
   await page.getByLabel('Mật khẩu', { exact: true }).fill(process.env.TEST_ACCOUNT_PASSWORD!);
   await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
   await expect(page).toHaveURL('/');

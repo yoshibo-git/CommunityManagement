@@ -50,7 +50,7 @@ export function OngoingActivityAction({ activity, action, enabled, detail = fals
       }
       if (detail) router.replace(action === 'close-incident' || action === 'finalize'
         ? `/system?view=published&activity=${activity.id}`
-        : `/system?view=activityReview&activity=${activity.id}`);
+        : '/system?view=attendance');
       router.refresh();
     } catch {
       toast('error', 'Không thể xác nhận kết quả. Vui lòng kiểm tra lại.');

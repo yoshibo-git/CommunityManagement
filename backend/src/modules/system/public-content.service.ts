@@ -30,7 +30,7 @@ export class PublicContentService {
     return { items, nextCursor: records.length > 10 && last ? `${last.publishedAt}_${last.id}` : null };
   }
   async activities() {
-    const records = await this.prisma.hoat_dong.findMany({ where: { trang_thai: { in: ['progress', 'completed'] } },
+    const records = await this.prisma.hoat_dong.findMany({ where: { trang_thai: { in: ['progress', 'completed'] }, OR: [{ pham_vi: null }, { pham_vi: 'toan_truong' }] },
       orderBy: [{ chi_tiet_hoat_dong: { thoi_gian_bat_dau: 'desc' } }, { id_hoat_dong: 'desc' }], take: 10,
       select: { id_hoat_dong: true, ten_hoat_dong: true, trang_thai: true, hinh_anh: true, chi_tiet_hoat_dong: { select: { dia_diem: true, thoi_gian_bat_dau: true } } },
     });

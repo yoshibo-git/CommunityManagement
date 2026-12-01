@@ -3,6 +3,38 @@ import { hashPassword } from '../common/security/password';
 import { PrismaService } from './prisma.service';
 import { seedRoles } from './seed';
 
+async function seedInitialAdmin(prisma: PrismaService) {
+  const { host, port, database } = readDatabaseConfig();
+  if (process.env.NODE_ENV !== 'development' || host !== '127.0.0.1' || port !== 3306 || database !== 'community_management') {
+    throw new Error('Invalid database target for initial Admin.');
+  }
+  const username = process.env.INITIAL_ADMIN_USERNAME?.trim();
+  const password = process.env.INITIAL_ADMIN_PASSWORD;
+  if (!username || !/^\S{1,100}$/.test(username) || !password || password.length < 8 || password.length > 128 || !/\S/.test(password)) {
+    throw new Error('Initial Admin configuration is missing or invalid.');
+  }
+  await prisma.onModuleInit();
+  const [target] = await prisma.$queryRaw<{ databaseName: string }[]>`SELECT DATABASE() AS databaseName`;
+  if (target?.databaseName !== database) throw new Error('Unexpected database.');
+  const passwordHash = await hashPassword(password);
+  return prisma.runInTransaction(async (tx) => {
+    const [admin] = await tx.$queryRaw<{ id_vai_tro: bigint }[]>`SELECT id_vai_tro FROM vai_tro WHERE ten_vai_tro = 'admin' FOR UPDATE`;
+    if (!admin) throw new Error('Admin role is missing.');
+    const roleId = Number(admin.id_vai_tro);
+    const accounts = await tx.nguoi_dung.findMany({
+      take: 2, select: { ten_dang_nhap: true, id_vai_tro: true, trang_thai: true },
+    });
+    if (accounts.length === 1 && accounts[0].ten_dang_nhap === username &&
+      accounts[0].id_vai_tro === roleId && accounts[0].trang_thai === 'active') return { created: false };
+    if (accounts.length) throw new Error('Database already contains accounts.');
+    await tx.nguoi_dung.create({
+      data: { ten_dang_nhap: username, ho_ten: 'Quản trị viên', email: 'initial-admin@community.invalid',
+        mat_khau: passwordHash, id_vai_tro: roleId, trang_thai: 'active', loai_nguoi_dung: 'staff' },
+    });
+    return { created: true };
+  });
+}
+
 export async function seedSystem(prisma: PrismaService) {
   if (process.env.NODE_ENV === 'production' || !['localhost', '127.0.0.1', '::1'].includes(readDatabaseConfig().host)) {
     throw new Error('Initial accounts may only be seeded into a local non-production database.');
@@ -28,7 +60,7 @@ export async function seedSystem(prisma: PrismaService) {
   await seedRoles(prisma);
   await prisma.runInTransaction(async (tx) => {
     for (const [username, roleCode, name, type] of [
-      ['sinhvien1', 'user', 'Sinh viên 1', 'student'],
+      ['sinhvien1', 'sinh_vien', 'Sinh viên 1', 'student'],
       ['canbo1', 'staff', 'Cán bộ 1', 'staff'],
       ['admin1', 'admin', 'Quản trị viên', 'staff'],
     ]) {
@@ -64,6 +96,8 @@ export async function seedSystem(prisma: PrismaService) {
 if (require.main === module) {
   const prisma = new PrismaService();
   (async () => {
-    try { console.log(await seedSystem(prisma)); } finally { await prisma.$disconnect(); }
+    try {
+      console.log(process.argv.includes('--admin-only') ? await seedInitialAdmin(prisma) : await seedSystem(prisma));
+    } finally { await prisma.$disconnect(); }
   })().catch(() => { console.error('Không thể khởi tạo dữ liệu hệ thống. Kiểm tra môi trường và xung đột dữ liệu.'); process.exitCode = 1; });
 }

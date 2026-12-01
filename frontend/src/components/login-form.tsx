@@ -45,7 +45,7 @@ export function LoginForm() {
       } catch { toast('error', 'Không thể kết nối dịch vụ đăng nhập. Vui lòng thử lại.'); }
       finally { setPending(false); }
     }}>
-      <div className="field"><label htmlFor="username">Mã sinh viên / Mã nhân sự</label><input id="username" name="username" autoComplete="username" maxLength={100} placeholder="Nhập mã tài khoản của bạn" required disabled={pending} /></div>
+      <div className="field"><label htmlFor="username">Mã số định danh</label><input id="username" name="username" autoComplete="username" maxLength={100} placeholder="Nhập mã số định danh" required disabled={pending} /></div>
       <div className="field"><label htmlFor="password">Mật khẩu</label><div className="password-input"><input id="password" name="password" type={showPassword ? 'text' : 'password'} autoComplete="current-password" placeholder="Nhập mật khẩu" required disabled={pending} /><button className="icon-button" type="button" onClick={() => setShowPassword((visible) => !visible)} aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'} aria-pressed={showPassword}><Icon name={showPassword ? 'eyeOff' : 'eye'} /></button></div></div>
       <div className="recovery-links"><button type="button" className="text-button" onClick={() => toast('info', 'Hệ thống đang cập nhật. Vui lòng thử lại sau.')}>Quên mật khẩu?</button></div>
       <button className="button button-primary full-width" type="submit" disabled={pending}>{pending ? 'Đang đăng nhập…' : 'Đăng nhập'}</button>
