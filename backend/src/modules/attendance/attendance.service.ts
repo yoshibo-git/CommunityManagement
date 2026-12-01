@@ -2,11 +2,12 @@ import { canFinalizeActivity } from '../activities/activity-scope';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { beforeRegistrationDeadline } from '../../common/registration-deadline';
+import { validateScheduleTime } from '../../common/schedule-time';
 import { PrismaService, type TransactionContext } from '../../prisma/prisma.service';
 import type { chi_tiet_hoat_dong } from '../../generated/prisma/client';
 import { isStudentRole, AuthService, Principal } from '../auth/auth.service';
 import { issueAttendanceQr, readAttendanceQr } from './attendance-qr';
-import { checkoutGraceMs, maxAttendanceRadius, validateSessionStart, validateSessionWindow, type SessionConfigurationDto } from './attendance-configuration';
+import { checkoutGraceMs, maxAttendanceRadius, validateAttendanceOrder, validateSessionStart, validateSessionWindow, type SessionConfigurationDto } from './attendance-configuration';
 
 export type SessionConfiguration = SessionConfigurationDto;
 export type AttendanceLocation = { latitude: number; longitude: number; accuracy: number; timestamp: number };
@@ -86,6 +87,10 @@ export class AttendanceService {
       !['scheduled', 'scheduled_reopen', 'open'].includes(session.trang_thai)) {
       throw new ConflictException({ code: 'STATE_CONFLICT', message: 'Phiên chưa thể mở điểm danh.' });
     }
+    const checkIn = session.loai_diem_danh === 'check_out' ? sessions.find((item) => item.loai_diem_danh === 'check_in') : undefined;
+    if (session.loai_diem_danh === 'check_out' && (!checkIn || checkIn.thoi_gian_ket_thuc.getTime() > now)) {
+      throw new ConflictException({ code: 'STATE_CONFLICT', message: 'Chỉ mở Check-out sau khi phiên Check-in kết thúc.' });
+    }
     if (activity.trang_thai === 'published' && !beforeRegistrationDeadline(detail.thoi_gian_bat_dau, now)) {
       await tx.hoat_dong.update({ where: { id_hoat_dong: activityId }, data: { trang_thai: 'pending' } });
     }
@@ -94,11 +99,8 @@ export class AttendanceService {
       await tx.hoat_dong.update({ where: { id_hoat_dong: activityId }, data: { trang_thai: 'progress' } });
     }
     if (session.trang_thai === 'open') return { open: true };
-    if (session.loai_diem_danh === 'check_out') {
-      const checkIn = sessions.find((item) => item.loai_diem_danh === 'check_in');
-      if (checkIn && checkIn.trang_thai !== 'locked') {
-        await tx.phien_diem_danh.update({ where: { id_phien_diem_danh: checkIn.id_phien_diem_danh }, data: { trang_thai: 'locked' } });
-      }
+    if (checkIn && checkIn.trang_thai !== 'locked') {
+      await tx.phien_diem_danh.update({ where: { id_phien_diem_danh: checkIn.id_phien_diem_danh }, data: { trang_thai: 'locked' } });
     }
     await tx.phien_diem_danh.update({ where: { id_phien_diem_danh: sessionId }, data: { trang_thai: 'open' } });
     return { open: true };
@@ -366,9 +368,11 @@ export class AttendanceService {
       if (revision === undefined && current) {
         throw new ConflictException({ code: 'DUPLICATE', message: 'Loại phiên này đã được cấu hình.' });
       }
-      if (existing.some((session) => session !== current && session.thoi_gian_bat_dau < end && start < session.thoi_gian_ket_thuc)) {
-        throw new ConflictException({ code: 'STATE_CONFLICT', message: 'Khung giờ Check-in và Check-out không được trùng nhau.' });
-      }
+      validateScheduleTime(start, current?.thoi_gian_bat_dau);
+      validateScheduleTime(end, current?.thoi_gian_ket_thuc);
+      const other = existing.find((session) => session.loai_diem_danh !== config.type);
+      validateAttendanceOrder(config.type === 'check_in' ? end : other?.thoi_gian_ket_thuc,
+        config.type === 'check_out' ? start : other?.thoi_gian_bat_dau);
       validateSessionStart(start);
       const data = {
         thoi_gian_bat_dau: start, thoi_gian_ket_thuc: end, yeu_cau_gps: true,
@@ -387,6 +391,8 @@ export class AttendanceService {
     const sessions = configurations.map(({ type, startAt, endAt, radius }) => {
       const start = new Date(startAt);
       const end = new Date(endAt);
+      validateScheduleTime(start);
+      validateScheduleTime(end);
       validateSessionWindow(type, start, end, detail.thoi_gian_bat_dau, detail.thoi_gian_ket_thuc);
       validateSessionStart(start);
       return {
@@ -399,9 +405,8 @@ export class AttendanceService {
     if (second && first.loai_diem_danh === second.loai_diem_danh) {
       throw new ConflictException({ code: 'DUPLICATE', message: 'Mỗi loại phiên chỉ được cấu hình một lần.' });
     }
-    if (second && first.thoi_gian_bat_dau < second.thoi_gian_ket_thuc && second.thoi_gian_bat_dau < first.thoi_gian_ket_thuc) {
-      throw new ConflictException({ code: 'STATE_CONFLICT', message: 'Khung giờ Check-in và Check-out không được trùng nhau.' });
-    }
+    validateAttendanceOrder(sessions.find((session) => session.loai_diem_danh === 'check_in')?.thoi_gian_ket_thuc,
+      sessions.find((session) => session.loai_diem_danh === 'check_out')?.thoi_gian_bat_dau);
     await tx.phien_diem_danh.createMany({ data: sessions });
   }
 

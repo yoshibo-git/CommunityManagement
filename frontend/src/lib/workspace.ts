@@ -2,7 +2,11 @@ export type SystemActivity = {
   imageUrl?: string | null;
   locationNote?: string | null;
   reviewStatus?: string | null;
+  reviewSubmission?: { attempt: number; sentAt: string };
+  reviewId?: number | null;
+  reviewReason?: string | null;
   reviewedInternal?: boolean;
+  external?: boolean;
   id: number; name: string; status: string; ownerId?: number; description: string | null; startAt: string | null; endAt: string | null;
   location: string | null; requiresCheckout: boolean; capacity: number | null; registrations: number; points: number;
   registrationStatus: string | null; awardedPoints: number;
@@ -15,10 +19,10 @@ export type SystemActivity = {
 export type WorkspaceData = {
   serverTime: string;
   lateRegistrationTesting?: boolean;
-  user: { id: number; name: string; username: string; email: string; phone: string | null; faculty: string; facultyId: string | null; departmentId: string | null; role: 'user' | 'sinh_vien' | 'staff' | 'admin' | 'can_bo_chuc_nang' | 'can_bo_khoa'; type: string | null };
+  user: { id: number; name: string; username: string; email: string; phone: string | null; faculty: string; facultyId: string | null; departmentId: string | null; departmentName?: string | null; role: 'user' | 'sinh_vien' | 'staff' | 'admin' | 'can_bo_chuc_nang' | 'can_bo_khoa'; type: string | null };
   accounts: { id_nguoi_dung: number; ten_dang_nhap: string; ho_ten: string; email: string; trang_thai: string; vai_tro: { ten_vai_tro: string } }[];
   activities: SystemActivity[];
-  notifications: { id: number; reviewId: number | null; title: string; content: string; createdAt: string; read: boolean }[];
+  notifications: { id: number; activityId: number | null; reviewId: number | null; title: string; content: string; createdAt: string; read: boolean }[];
   evidence: { id: number; name: string; organization: string | null; date: string | null; status: string; reason: string | null; points: number }[];
 };
 
@@ -81,10 +85,13 @@ export function hasOpenAttendanceSession(activity: SystemActivity, now: number) 
     Date.parse(session.startAt) <= now && now < Date.parse(session.endAt));
 }
 
+export const automaticActivityCompletion = true;
+
 const activityStatuses: Record<string, string> = {
   draft: 'Khởi tạo', published: 'Mở tiếp nhận đăng ký', pending: 'Ngừng tiếp nhận đăng ký',
   progress: 'Đang diễn ra', pending_issues: 'Tạm ngưng do sự cố', issues: 'Kết thúc do sự cố',
-  pending_completed: 'Chờ xác nhận hoàn thành', completed: 'Hoàn tất', cancelled: 'Đã hủy bỏ',
+  pending_completed: automaticActivityCompletion ? 'Chờ chốt kết quả' : 'Chờ xác nhận hoàn thành',
+  completed: automaticActivityCompletion ? 'Đã kết thúc' : 'Hoàn tất', cancelled: 'Đã hủy bỏ',
 };
 
 export const activityStatusLabel = (status: string) => activityStatuses[status] ?? 'Chưa xác định';

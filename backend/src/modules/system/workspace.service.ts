@@ -24,11 +24,11 @@ export class WorkspaceService {
     const where = { id_nguoi_dung: userId };
     const [rows, unread] = await Promise.all([
       this.prisma.nguoi_nhan_thong_bao.findMany({ where, orderBy: { id_thong_bao: 'desc' }, take: 10,
-        select: { da_doc: true, thong_bao: { select: { id_thong_bao: true, id_yeu_cau_duyet: true, tieu_de: true, noi_dung: true, thoi_gian_tao: true } } },
+        select: { da_doc: true, thong_bao: { select: { id_thong_bao: true, id_hoat_dong: true, id_yeu_cau_duyet: true, tieu_de: true, noi_dung: true, thoi_gian_tao: true } } },
       }),
       this.prisma.nguoi_nhan_thong_bao.count({ where: { ...where, da_doc: false } }),
     ]);
-    return { items: rows.map((row) => ({ id: row.thong_bao.id_thong_bao, reviewId: row.thong_bao.id_yeu_cau_duyet, title: row.thong_bao.tieu_de, content: row.thong_bao.noi_dung, createdAt: row.thong_bao.thoi_gian_tao.toISOString(), read: row.da_doc })), unread };
+    return { items: rows.map((row) => ({ id: row.thong_bao.id_thong_bao, activityId: row.thong_bao.id_hoat_dong, reviewId: row.thong_bao.id_yeu_cau_duyet, title: row.thong_bao.tieu_de, content: row.thong_bao.noi_dung, createdAt: row.thong_bao.thoi_gian_tao.toISOString(), read: row.da_doc })), unread };
   }
 
   async markNotificationsRead(user: Principal) {
@@ -46,6 +46,7 @@ export class WorkspaceService {
     const actor = await this.prisma.nguoi_dung.findUniqueOrThrow({
       where: { id_nguoi_dung: user.id }, select: {
         id_khoa: true, id_khoa_hoc: true, id_phong_ban: true, loai_nguoi_dung: true, trang_thai: true,
+        phong_ban: { select: { ten_phong_ban: true } },
         vai_tro: { select: { ten_vai_tro: true } },
       },
     });
@@ -56,7 +57,7 @@ export class WorkspaceService {
         ? [{ pham_vi: { in: ['khoa_hoc', 'toan_truong'] } }] : [];
     const records = await this.prisma.hoat_dong.findMany({
       where: {
-        ...(officer && { AND: [{ trang_thai: 'pending_completed', OR: authorizedOfficerScope }] }),
+        ...(officer && { AND: [{ trang_thai: { in: ['pending_completed', 'completed'] }, OR: authorizedOfficerScope }] }),
         ...(isStudentRole(user.role) && { AND: [{ OR: [
           ...(user.type === 'student' ? studentActivityScope(actor) : [{ pham_vi: null }]),
           { yeu_cau_duyet_hoat_dong: { none: {} }, dang_ky_hoat_dong: { some: { id_nguoi_dung: user.id } } },
@@ -66,7 +67,10 @@ export class WorkspaceService {
       orderBy: [{ chi_tiet_hoat_dong: { thoi_gian_bat_dau: 'desc' } }, { id_hoat_dong: 'desc' }],
       select: {
         id_hoat_dong: true, id_nguoi_tao: true, ten_hoat_dong: true, mo_ta: true, trang_thai: true, gioi_han_dang_ky: true, diem_hoat_dong: true, hinh_anh: true,
-        yeu_cau_duyet_hoat_dong: { orderBy: { lan_gui: 'desc' }, take: 1, select: { trang_thai: true } },
+        id_de_xuat: true, id_don_vi: true,
+        yeu_cau_duyet_hoat_dong: { orderBy: { lan_gui: 'desc' }, take: 1, select: {
+          id_yeu_cau_duyet: true, trang_thai: true, ly_do_tu_choi: true, lan_gui: true, thoi_gian_gui: true,
+        } },
         _count: { select: { dang_ky_hoat_dong: true } },
         dang_ky_hoat_dong: { where: { id_nguoi_dung: user.id }, select: {
           trang_thai: true, ket_qua_diem_danh: { select: { id_phien_diem_danh: true } },
@@ -85,7 +89,7 @@ export class WorkspaceService {
     const notifications = await this.prisma.nguoi_nhan_thong_bao.findMany({
       where: { id_nguoi_dung: user.id },
       orderBy: { id_thong_bao: 'desc' },
-      select: { da_doc: true, thong_bao: { select: { id_thong_bao: true, id_yeu_cau_duyet: true, tieu_de: true, noi_dung: true, thoi_gian_tao: true } } },
+      select: { da_doc: true, thong_bao: { select: { id_thong_bao: true, id_hoat_dong: true, id_yeu_cau_duyet: true, tieu_de: true, noi_dung: true, thoi_gian_tao: true } } },
     });
     const evidence = await this.prisma.minh_chung_hoat_dong.findMany({
       where: { id_nguoi_nop: user.id }, orderBy: { id_minh_chung: 'desc' },
@@ -94,13 +98,21 @@ export class WorkspaceService {
     return {
       serverTime: new Date().toISOString(),
       lateRegistrationTesting: lateRegistrationTestingEnabled(),
-      user,
+      user: { ...user, departmentName: actor.phong_ban?.ten_phong_ban ?? null },
       accounts: includeAccounts && user.role === 'admin' ? await this.prisma.nguoi_dung.findMany({ where: { vai_tro: { ten_vai_tro: { not: 'admin' } } }, select: { id_nguoi_dung: true, ten_dang_nhap: true, ho_ten: true, email: true, trang_thai: true, vai_tro: { select: { ten_vai_tro: true } } }, orderBy: { id_nguoi_dung: 'asc' } }) : [],
       activities: records.map((row) => ({
         imageUrl: activityImageUrl(row.id_hoat_dong, row.hinh_anh),
         id: row.id_hoat_dong, name: row.ten_hoat_dong, status: row.trang_thai, ownerId: user.role === 'staff' ? row.id_nguoi_tao : undefined, description: row.mo_ta,
         reviewedInternal: row.yeu_cau_duyet_hoat_dong.length > 0,
-        ...(user.role === 'staff' && row.id_nguoi_tao === user.id && { reviewStatus: row.yeu_cau_duyet_hoat_dong[0]?.trang_thai ?? null }),
+        ...(officer && row.yeu_cau_duyet_hoat_dong[0]?.trang_thai === 'approved' && {
+          reviewSubmission: { attempt: row.yeu_cau_duyet_hoat_dong[0].lan_gui, sentAt: row.yeu_cau_duyet_hoat_dong[0].thoi_gian_gui.toISOString() },
+        }),
+        ...(user.role === 'staff' && row.id_nguoi_tao === user.id && {
+          reviewStatus: row.yeu_cau_duyet_hoat_dong[0]?.trang_thai ?? null,
+          reviewId: row.yeu_cau_duyet_hoat_dong[0]?.id_yeu_cau_duyet ?? null,
+          reviewReason: row.yeu_cau_duyet_hoat_dong[0]?.ly_do_tu_choi ?? null,
+          external: row.id_de_xuat !== null || row.id_don_vi !== null,
+        }),
         startAt: row.chi_tiet_hoat_dong?.thoi_gian_bat_dau.toISOString() ?? null,
         endAt: row.chi_tiet_hoat_dong?.thoi_gian_ket_thuc.toISOString() ?? null,
         location: row.chi_tiet_hoat_dong?.dia_diem, locationNote: row.chi_tiet_hoat_dong?.ghi_chu_dia_diem, requiresCheckout: row.chi_tiet_hoat_dong?.yeu_cau_check_out ?? false,
@@ -126,7 +138,7 @@ export class WorkspaceService {
           startAt: task.thoi_gian_bat_dau?.toISOString() ?? null, endAt: task.thoi_gian_ket_thuc?.toISOString() ?? null,
         })) ?? [],
       })),
-      notifications: notifications.map((row) => ({ id: row.thong_bao.id_thong_bao, reviewId: row.thong_bao.id_yeu_cau_duyet, title: row.thong_bao.tieu_de, content: row.thong_bao.noi_dung, createdAt: row.thong_bao.thoi_gian_tao.toISOString(), read: row.da_doc })),
+      notifications: notifications.map((row) => ({ id: row.thong_bao.id_thong_bao, activityId: row.thong_bao.id_hoat_dong, reviewId: row.thong_bao.id_yeu_cau_duyet, title: row.thong_bao.tieu_de, content: row.thong_bao.noi_dung, createdAt: row.thong_bao.thoi_gian_tao.toISOString(), read: row.da_doc })),
       evidence: evidence.map((row) => ({ id: row.id_minh_chung, name: row.ten_hoat_dong, organization: row.don_vi_to_chuc, date: row.ngay_tham_gia?.toISOString().slice(0, 10) ?? null, status: row.trang_thai, reason: row.ly_do_tu_choi, points: row.trang_thai === 'approved' ? row.diem_minh_chung?.so_diem ?? 0 : 0 })),
     };
   }

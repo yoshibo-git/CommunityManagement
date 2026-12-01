@@ -11,6 +11,8 @@ const { configureApp } = require('../dist/app/configure-app');
 const { readEnvironment } = require('../dist/common/config/environment');
 const { hashPassword } = require('../dist/common/security/password');
 const { PrismaService } = require('../dist/prisma/prisma.service');
+const { AuthService } = require('../dist/modules/auth/auth.service');
+const { AttendanceService, sessionConfigurationRevision } = require('../dist/modules/attendance/attendance.service');
 
 const database = new URL(process.env.CM_REVIEW_TEST_DATABASE_URL ?? 'mysql://127.0.0.1/invalid');
 const redis = new URL(process.env.CM_REVIEW_TEST_REDIS_URL ?? 'redis://127.0.0.1');
@@ -22,7 +24,7 @@ assert.ok(redis.port && redis.port !== '6379');
 const origin = 'http://127.0.0.1:3102';
 const password = 'Review-fixtures-only-28';
 const sessions = {};
-let app, db, base, staffId, cohortId;
+let app, db, base, staffId, cohortId, secondCohortId;
 
 async function call(method, path, actor, payload) {
   const headers = { Origin: origin, ...(actor && { Cookie: sessions[actor] }) };
@@ -53,6 +55,7 @@ before(async () => {
     await db.khoa.upsert({ where: { id_khoa: faculty }, update: {}, create: { id_khoa: faculty, ten_khoa: `Khoa ${faculty}` } });
   }
   cohortId = (await db.khoa_hoc.upsert({ where: { ten_khoa_hoc: 'K24' }, update: {}, create: { ten_khoa_hoc: 'K24' } })).id_khoa_hoc;
+  secondCohortId = (await db.khoa_hoc.upsert({ where: { ten_khoa_hoc: 'K25' }, update: {}, create: { ten_khoa_hoc: 'K25' } })).id_khoa_hoc;
   for (const unit of ['CTSV', 'OTHER']) {
     await db.phong_ban.upsert({ where: { id_phong_ban: unit }, update: {}, create: { id_phong_ban: unit, ten_phong_ban: unit } });
   }
@@ -68,6 +71,9 @@ before(async () => {
     ['admin', 'admin', 'staff', null, null],
     ['studentA', 'sinh_vien', 'student', 'A', cohortId],
     ['studentB', 'sinh_vien', 'student', 'B', null],
+    ['studentA25', 'sinh_vien', 'student', 'A', secondCohortId],
+    ['studentAWithoutCohort', 'sinh_vien', 'student', 'A', null],
+    ['studentB24', 'sinh_vien', 'student', 'B', cohortId],
   ]) {
     const roleRow = await db.vai_tro.upsert({
       where: { ten_vai_tro: role }, update: {}, create: { ten_vai_tro: role },
@@ -212,15 +218,27 @@ test('Admin cannot lock pending accounts and can restore accounts locked under t
 const activities = 'activities';
 const reviews = 'activities/reviews';
 const runOffset = Math.floor(Math.random() * 10000) * 86400000;
+const runStart = Math.ceil(Date.now() / 300000) * 300000 + runOffset + 7 * 86400000;
+const instant = (timestamp) => new Date(timestamp).toISOString();
 const details = (day = 0) => ({
   name: 'Hoạt động kiểm thử', location: 'Đà Nẵng', latitude: 16, longitude: 108, points: 5,
-  startAt: new Date(Date.now() + runOffset + (7 + day) * 86400000).toISOString().replace(/\.\d{3}Z$/, 'Z'),
-  endAt: new Date(Date.now() + runOffset + (7 + day) * 86400000 + 3600000).toISOString().replace(/\.\d{3}Z$/, 'Z'),
+  startAt: instant(runStart + day * 86400000),
+  endAt: instant(runStart + day * 86400000 + 3600000),
 });
-const submitted = (scope, options = {}) => ({
-  ...details(), scope, submitReview: true, submissionId: randomUUID(),
-  ...(scope === 'khoa' ? { facultyId: 'A' } : scope === 'khoa_hoc' ? { cohortIds: [cohortId] } : {}), ...options,
-});
+function submitted(scope, options = {}) {
+  const activity = { ...details(), ...options };
+  const start = Date.parse(activity.startAt);
+  const end = Date.parse(activity.endAt);
+  return {
+    scope, submitReview: true, submissionId: randomUUID(),
+    ...(scope === 'khoa' ? { facultyId: 'A' } : scope === 'khoa_hoc' ? { cohortIds: [cohortId] } : {}),
+    ...activity,
+    ...(!options.revision && { attendanceSessions: [
+      { type: 'check_in', startAt: instant(start), endAt: instant(start + 300000), radius: 100 },
+      { type: 'check_out', startAt: instant(end), endAt: instant(end + 300000), radius: 100 },
+    ] }),
+  };
+}
 function upload(payload, letter = false) {
   const form = new FormData();
   form.set('draft', JSON.stringify(payload));
@@ -238,6 +256,39 @@ const publish = async (id, overrides = {}, status = 200) => {
   }, status);
 };
 const belongs = async (actor, id) => (await response('GET', 'system/workspace', actor)).activities.some((activity) => activity.id === id);
+
+test('editing a legacy activity keeps unchanged off-grid times and the saved checkout setting', async () => {
+  const startAt = instant(Date.parse(details().startAt) + 767000);
+  const endAt = details().endAt;
+  const activity = await db.hoat_dong.create({ data: {
+    ten_hoat_dong: 'Legacy timing fixture', id_nguoi_tao: staffId, trang_thai: 'draft',
+    chi_tiet_hoat_dong: { create: { thoi_gian_bat_dau: new Date(startAt), thoi_gian_ket_thuc: new Date(endAt), vi_do: 16, kinh_do: 108 } },
+  } });
+  const path = `activities/${activity.id_hoat_dong}`;
+  const original = await editor(activity.id_hoat_dong);
+  const update = { name: 'Updated legacy fixture', revision: original.revision, startAt, endAt, requiresCheckout: true };
+  await response('PATCH', path, 'staff', { ...update, startAt: instant(Date.parse(startAt) + 60000) }, 400);
+  await response('PATCH', path, 'staff', update);
+  const saved = await editor(activity.id_hoat_dong);
+  assert.equal(saved.startAt, startAt);
+  assert.equal(saved.requiresCheckout, false);
+  const sessionStart = Date.parse(details().startAt) + 1800000;
+  const session = { type: 'check_in', startAt: instant(sessionStart), endAt: instant(sessionStart + 600000), radius: 100 };
+  await response('POST', `${path}/attendance-sessions`, 'staff', { ...session, startAt: instant(sessionStart + 60000) }, 400);
+  const { id } = await response('POST', `${path}/attendance-sessions`, 'staff', session);
+  const reversedCheckout = { type: 'check_out', startAt: instant(sessionStart - 900000), endAt: instant(sessionStart - 300000), radius: 100 };
+  await response('POST', `${path}/attendance-sessions`, 'staff', reversedCheckout, 409);
+  await response('POST', `${path}/attendance-sessions`, 'staff', {
+    ...reversedCheckout, startAt: session.endAt, endAt: instant(Date.parse(session.endAt) + 300000),
+  });
+  const where = { id_phien_diem_danh: id };
+  const legacyStart = new Date(sessionStart + 37000);
+  const legacySession = await db.phien_diem_danh.update({ where, data: { thoi_gian_bat_dau: legacyStart } });
+  await response('PATCH', `${path}/attendance-sessions`, 'staff', {
+    ...session, startAt: legacyStart.toISOString(), radius: 150, revision: sessionConfigurationRevision(legacySession),
+  });
+  assert.equal((await db.phien_diem_danh.findUniqueOrThrow({ where })).thoi_gian_bat_dau.getTime(), legacyStart.getTime());
+});
 
 test('accounts and activities present before migration retain access', async () => {
   for (const [username, role] of [['legacyStudent', 'sinh_vien'], ['legacyOther', 'user']]) {
@@ -263,14 +314,28 @@ test('submission, history, notification and publication require the approved ver
   await response('POST', activities, 'staff', { ...details() }, 400);
   const request = submitted('khoa');
   await response('POST', activities, 'staff', request, 400);
+  const [checkInConfig, checkOutConfig] = request.attendanceSessions;
+  await response('POST', activities, 'staff', upload({ ...request, attendanceSessions: undefined }), 400);
+  await response('POST', activities, 'staff', upload({ ...request, attendanceSessions: [checkInConfig] }), 400);
+  const invalidTime = instant(Date.parse(request.startAt) + 3 * 60000);
+  await response('POST', activities, 'staff', upload({ ...request, startAt: invalidTime }), 400);
+  await response('POST', activities, 'staff', upload({
+    ...request, attendanceSessions: [{ ...checkInConfig, startAt: invalidTime }, checkOutConfig],
+  }), 400);
+  const reversed = await response('POST', activities, 'staff', upload({
+    ...request, attendanceSessions: [{ ...checkOutConfig, startAt: checkInConfig.startAt, endAt: checkInConfig.endAt },
+      { ...checkInConfig, startAt: instant(Date.parse(checkInConfig.endAt) + 300000), endAt: instant(Date.parse(checkInConfig.endAt) + 600000) }],
+  }), 409);
+  assert.match(reversed.message, /Check-in kết thúc/);
   await response('POST', activities, 'staff', upload(submitted('khoa', { facultyId: 'C' })), 409);
   const [created, retry] = await Promise.all([
-    response('POST', activities, 'staff', upload(request)),
-    response('POST', activities, 'staff', upload(request)),
+    response('POST', activities, 'staff', upload({ ...request, requiresCheckout: false })),
+    response('POST', activities, 'staff', upload({ ...request, requiresCheckout: false })),
   ]);
   assert.deepEqual(retry, created);
   const pending = await editor(created.id);
   assert.equal(pending.editable, false);
+  assert.equal(pending.requiresCheckout, true);
   await response('PATCH', `activities/${created.id}`, 'staff', { name: 'Sửa khi chờ', revision: pending.revision }, 409);
   assert.equal(await belongs('studentA', created.id), false);
   const inbox = await response('GET', 'notifications', 'facultyA');
@@ -313,29 +378,79 @@ test('submission, history, notification and publication require the approved ver
   await response('POST', `activities/${created.id}/unregister`, 'studentA', {});
   await response('POST', `activities/${created.id}/register`, 'studentA', {});
   const detail = await db.chi_tiet_hoat_dong.findUniqueOrThrow({ where: { id_hoat_dong: created.id } });
-  const checkin = await db.phien_diem_danh.create({ data: {
-    id_chi_tiet_hoat_dong: detail.id_chi_tiet_hoat_dong, loai_diem_danh: 'check_in', trang_thai: 'open', yeu_cau_gps: true,
+  assert.equal(detail.yeu_cau_check_out, true);
+  const configured = await db.phien_diem_danh.findMany({ where: { id_chi_tiet_hoat_dong: detail.id_chi_tiet_hoat_dong } });
+  assert.deepEqual(configured.map(({ loai_diem_danh }) => loai_diem_danh).sort(), ['check_in', 'check_out']);
+  const checkout = configured.find(({ loai_diem_danh }) => loai_diem_danh === 'check_out');
+  const checkoutWhere = { id_phien_diem_danh: checkout.id_phien_diem_danh };
+  const openCheckout = `activities/${created.id}/attendance-sessions/${checkout.id_phien_diem_danh}/open`;
+  await db.phien_diem_danh.update({ where: checkoutWhere, data: {
     thoi_gian_bat_dau: new Date(Date.now() - 60000), thoi_gian_ket_thuc: new Date(Date.now() + 60000),
-    vi_do: 16, kinh_do: 108, ban_kinh_cho_phep: 100,
   } });
-  assert.ok((await response('POST', `activities/${created.id}/attendance/prepare`, 'studentA', {})).proof);
-  await response('POST', `activities/${created.id}/attendance/prepare`, 'studentB', {}, 409);
-  const registration = await db.dang_ky_hoat_dong.findFirstOrThrow({ where: { id_hoat_dong: created.id } });
-  await db.ket_qua_diem_danh.create({ data: { id_dang_ky: registration.id_dang_ky, id_phien_diem_danh: checkin.id_phien_diem_danh } });
+  const earlyCheckout = await response('POST', openCheckout, 'staff', {}, 409);
+  assert.match(earlyCheckout.message, /Check-in kết thúc/);
+  await app.get(AttendanceService).openDueSessions();
+  assert.equal((await db.phien_diem_danh.findUniqueOrThrow({ where: checkoutWhere })).trang_thai, 'scheduled');
+  const auth = app.get(AuthService);
+  const cookie = { cookie: sessions.studentA };
+  const student = await auth.current({ headers: cookie });
+  for (const type of ['check_in', 'check_out']) {
+    const session = configured.find(({ loai_diem_danh }) => loai_diem_danh === type);
+    const where = { id_phien_diem_danh: session.id_phien_diem_danh };
+    await db.phien_diem_danh.update({ where, data: {
+      trang_thai: type === 'check_in' ? 'open' : 'scheduled', thoi_gian_bat_dau: new Date(Date.now() - 60000), thoi_gian_ket_thuc: new Date(Date.now() + 60000),
+    } });
+    if (type === 'check_out') {
+      await response('POST', openCheckout, 'staff', {});
+      const checkIn = configured.find(({ loai_diem_danh }) => loai_diem_danh === 'check_in');
+      assert.equal((await db.phien_diem_danh.findUniqueOrThrow({ where: { id_phien_diem_danh: checkIn.id_phien_diem_danh } })).trang_thai, 'locked');
+    }
+    const path = `activities/${created.id}/attendance`;
+    const { proof } = await response('POST', `${path}/prepare`, 'studentA', {});
+    await response('POST', `${path}/prepare`, 'studentB', {}, 409);
+    const headers = { ...cookie, Origin: origin, 'Content-Type': 'application/json', 'X-Attendance-Proof': proof };
+    const gps = await fetch(`${base}/${path}/gps`, { method: 'POST', headers,
+      body: JSON.stringify({ latitude: 16, longitude: 108, accuracy: 10, timestamp: Date.now() }),
+    });
+    assert.equal(gps.status, 201);
+    // Supply a verified face proof as a fixture. The confirmation and database write use the real API.
+    await auth.recordAttendanceProof(student, created.id, proof, 'face', '1');
+    if (Date.now() % 300000 > 298000 || Date.now() % 300000 < 1000) await new Promise((done) => setTimeout(done, 3100));
+    const before = Math.floor(Date.now() / 1000) * 1000;
+    const confirmation = await fetch(`${base}/${path}/confirm`, { method: 'POST', headers, body: '{}' });
+    const after = Math.ceil(Date.now() / 1000) * 1000;
+    assert.equal(confirmation.status, 201);
+    const { thoi_gian_diem_danh: recorded } = await db.ket_qua_diem_danh.findFirstOrThrow({ where });
+    assert.ok(recorded.getTime() >= before && recorded.getTime() <= after);
+    assert.notEqual(recorded.getTime() % 300000, 0);
+    await db.phien_diem_danh.update({ where, data: { trang_thai: 'closed', thoi_gian_ket_thuc: new Date() } });
+  }
   await db.hoat_dong.update({ where: { id_hoat_dong: created.id }, data: { trang_thai: 'pending_completed' } });
+  const awaitingCompletion = (await response('GET', 'system/workspace', 'facultyA')).activities.find(({ id }) => id === created.id);
+  const approvedReview = await response('GET', `${reviews}/${latest.reviewId}`, 'facultyA');
+  assert.deepEqual(awaitingCompletion.reviewSubmission, { attempt: approvedReview.lan_gui, sentAt: approvedReview.thoi_gian_gui });
   await response('GET', `activities/${created.id}/attendance-review`, 'facultyB', undefined, 403);
   await response('GET', `activities/${created.id}/attendance-review`, 'facultyA');
   await response('POST', `activities/${created.id}/finalize`, 'staff', {}, 403);
   await response('POST', `activities/${created.id}/finalize`, 'facultyB', {}, 403);
-  await Promise.all([
-    response('POST', `activities/${created.id}/finalize`, 'facultyA', {}),
-    response('POST', `activities/${created.id}/finalize`, 'facultyA', {}),
-  ]);
+  await response('POST', `activities/${created.id}/finalize`, 'facultyA', {}, 503);
+  assert.equal(await db.thong_bao.count({ where: { id_hoat_dong: created.id, loai_thong_bao: 'NOTI-13' } }), 0);
+  await db.phien_diem_danh.update({ where: checkoutWhere, data: { thoi_gian_ket_thuc: new Date(Date.now() + 60000) } });
+  await db.chi_tiet_hoat_dong.update({
+    where: { id_hoat_dong: created.id }, data: { thoi_gian_ket_thuc: new Date() },
+  });
+  await new Promise((done) => setTimeout(done, 5500));
+  assert.equal((await db.hoat_dong.findUniqueOrThrow({ where: { id_hoat_dong: created.id } })).trang_thai, 'pending_completed');
+  await db.phien_diem_danh.update({ where: checkoutWhere, data: { thoi_gian_ket_thuc: new Date() } });
+  await new Promise((done) => setTimeout(done, 5500));
   assert.equal(await db.thong_bao.count({ where: { id_hoat_dong: created.id, loai_thong_bao: 'NOTI-13' } }), 1);
   const completed = (await response('GET', 'system/workspace', 'studentA')).activities.find(({ id }) => id === created.id);
   assert.equal(completed.registrationStatus, 'completed');
   assert.equal(completed.awardedPoints, 5);
   assert.equal(completed.sessions[0].attended, true);
+  const reviewedCompletion = (await response('GET', 'system/workspace', 'facultyA')).activities.find(({ id }) => id === created.id);
+  assert.equal(reviewedCompletion?.status, 'completed');
+  assert.equal(await belongs('facultyB', created.id), false);
 });
 
 test('Functional departments share cohort and school requests and student visibility follows scope', async () => {
@@ -356,6 +471,27 @@ test('Functional departments share cohort and school requests and student visibi
     assert.equal(await belongs('studentA', created.id), true);
     assert.equal(await belongs('studentB', created.id), scope === 'toan_truong');
     await response('POST', `activities/${created.id}/register`, 'studentB', {}, scope === 'toan_truong' ? 201 : 404);
+  }
+});
+
+test('combined scope restricts student visibility and registration to the faculty and selected cohorts', async () => {
+  const filters = { facultyId: 'A', cohortIds: [cohortId, secondCohortId] };
+  await response('POST', activities, 'staff', upload(submitted('toan_truong', filters)), 400);
+  for (const [scope, reviewer, otherReviewer, day] of [
+    ['khoa', 'facultyA', 'officer', 10], ['khoa_hoc', 'officer', 'facultyA', 11],
+  ]) {
+    const { id, reviewId } = await response('POST', activities, 'staff', upload(submitted(scope, { ...details(day), ...filters })));
+    const review = await response('GET', `${reviews}/${reviewId}`, reviewer);
+    assert.equal(review.audience, 'Khoa A · K24, K25');
+    await response('GET', `${reviews}/${reviewId}`, otherReviewer, undefined, 404);
+    await decide(reviewId, reviewer, 'approved');
+    await publish(id);
+    for (const [student, allowed] of [
+      ['studentA', true], ['studentA25', true], ['studentAWithoutCohort', false], ['studentB24', false],
+    ]) {
+      assert.equal(await belongs(student, id), allowed);
+      await response('POST', `activities/${id}/register`, student, {}, allowed ? 201 : 404);
+    }
   }
 });
 

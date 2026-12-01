@@ -2,9 +2,10 @@
 
 import { useRef } from 'react';
 import { useToast } from './toast';
+import { Icon } from './icon';
 import { accountImportMaxAccounts, accountImportMaxMiB, accountImportMaxPdfPages } from '@/lib/account-import-limits';
 
-export type ImportRow = { line: number; username: string; name: string; email: string; faculty: string; facultyName: string | null; department?: string; departmentName?: string | null; cohortName: string | null; role: string; position?: 'head' | 'deputy'; errors: string[] };
+export type ImportRow = { line: number; username: string; name: string; email: string; faculty: string; facultyName: string | null; department?: string; departmentName?: string | null; role: string; position?: 'head' | 'deputy'; errors: string[] };
 const roles: Record<string, string> = { sinh_vien: 'Sinh viên', staff: 'Quản lý', can_bo_chuc_nang: 'Cán bộ chức năng', can_bo_khoa: 'Cán bộ khoa' };
 
 export function AccountImport({ file, rows, editedLines, pending, onFileChange, onRun, onSelect, selectedLine, disabled }: {
@@ -32,9 +33,13 @@ export function AccountImport({ file, rows, editedLines, pending, onFileChange, 
         <button type="button" className="button button-outline" aria-haspopup="dialog" onClick={() => guide.current?.showModal()}>Hướng dẫn</button>
       </div>
       <dialog ref={guide} className="surface face-guide" aria-labelledby="account-import-guide-title">
-        <h2 id="account-import-guide-title">Hướng dẫn</h2>
-        <p>Hàng đầu tiên gồm 6 cột: STT, Mã số định danh, Họ và tên, Email, Khoa, Vai trò. Thêm cột Đơn vị công tác ở cuối nếu danh sách có cán bộ chức năng. Nhập mã đơn vị, ví dụ <code>CTSV</code>. Hệ thống tự đánh lại STT và lấy hai chữ số đầu của mã sinh viên để xác định khóa học. Vai trò nhận mã <code>sinh_vien</code>, <code>staff</code>, <code>can_bo_chuc_nang</code>, <code>can_bo_khoa</code> hoặc tên tương ứng: Sinh viên, Quản lý, Cán bộ chức năng, Cán bộ khoa.</p>
-        <p>Chọn tệp .xlsx hoặc PDF có bảng kẻ ô và văn bản chọn được. Tối đa {accountImportMaxAccounts} tài khoản và {accountImportMaxMiB} MiB mỗi tệp. PDF tối đa {accountImportMaxPdfPages} trang. Lưu các ô Excel ở dạng văn bản. Cột Khoa dùng mã trong danh mục Khoa và có thể để trống trừ khi vai trò là <code>can_bo_khoa</code>.</p>
+        <div className="activity-detail-section-heading account-import-guide-heading">
+          <h2 id="account-import-guide-title">Hướng dẫn</h2>
+          <a className="button button-outline template-download" href="/api/account-import-template" download="mau_du_lieu_tai_khoan.xlsx">
+            <Icon name="download" />Mẫu tài khoản
+          </a>
+        </div>
+        <p><strong>Lưu ý:</strong> Chọn tệp .xlsx hoặc PDF có bảng kẻ ô và văn bản chọn được. Tối đa {accountImportMaxAccounts} tài khoản và {accountImportMaxMiB} MiB mỗi tệp. PDF tối đa {accountImportMaxPdfPages} trang. Lưu các ô Excel ở dạng văn bản.</p>
         <form method="dialog" className="face-guide-actions"><button className="button button-primary" type="submit">Đóng</button></form>
       </dialog>
       <dialog ref={confirmation} className="surface face-guide" aria-labelledby="account-import-confirmation-title">
@@ -73,12 +78,12 @@ export function AccountImport({ file, rows, editedLines, pending, onFileChange, 
           <button type="button" className="button button-outline activity-danger" disabled={busy || !file} onClick={() => onFileChange(null)}>Gỡ</button>
         </div>
         <div className="surface workspace-table" role="region" aria-label="Kết quả kiểm tra tệp" tabIndex={0}>
-          <table><thead><tr><th scope="col">STT</th><th scope="col">Mã số định danh</th><th scope="col">Họ và tên</th><th scope="col">Email</th><th scope="col">Khoa</th><th scope="col">Vai trò</th><th scope="col">Đơn vị công tác</th><th scope="col">Khóa học</th><th scope="col">Kết quả</th></tr></thead>
+          <table><thead><tr><th scope="col">STT</th><th scope="col">Mã số định danh</th><th scope="col">Họ và tên</th><th scope="col">Email</th><th scope="col">Đơn vị</th><th scope="col">Vai trò</th><th scope="col">Kết quả</th></tr></thead>
             <tbody>{rows?.length ? rows.map((row, index) => <tr key={row.line} data-selected={selectedLine === row.line || undefined}>
               <td>{index + 1}</td><td><button type="button" className="text-button" aria-pressed={selectedLine === row.line}
                 disabled={busy} onClick={() => onSelect(row)}>{row.username || `Tài khoản số ${index + 1}`}</button></td>
-              <td>{row.name}</td><td>{row.email}</td><td>{row.facultyName ?? (row.faculty ? 'Không tìm thấy khoa' : 'Chưa gán')}</td><td>{roles[row.role] ?? 'Chưa hợp lệ'}</td><td>{row.departmentName ?? (row.department || '—')}</td><td>{row.cohortName ?? '—'}</td><td>{row.errors.join(' ') || 'Hợp lệ'}</td>
-            </tr>) : <tr><td colSpan={9}>Chưa có tài khoản nào.</td></tr>}</tbody>
+              <td>{row.name}</td><td>{row.email}</td><td>{[row.facultyName || row.faculty, row.departmentName || row.department].filter(Boolean).join(' · ') || 'Chưa gán'}</td><td>{roles[row.role] ?? 'Chưa hợp lệ'}</td><td>{row.errors.join(' ') || 'Hợp lệ'}</td>
+            </tr>) : <tr><td colSpan={7}>Chưa có tài khoản nào.</td></tr>}</tbody>
           </table>
         </div>
         <div className="face-guide-actions">

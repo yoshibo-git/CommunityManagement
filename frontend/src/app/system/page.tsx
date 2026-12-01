@@ -24,18 +24,20 @@ export default async function SystemPage({ searchParams }: { searchParams: Promi
   const query = await searchParams;
   const officer = isReviewOfficer(data.user);
   if (query.review !== undefined || query.view === 'reviews' || (officer && query.view !== 'profile')) {
-    if (!officer && data.user.role !== 'staff') notFound();
+    if (data.user.role === 'staff') redirect('/system?view=activities');
+    if (!officer) notFound();
     const reviewId = query.review === undefined ? null : Number(query.review);
     if (reviewId !== null && (typeof query.review !== 'string' || !/^[1-9]\d*$/.test(query.review) || reviewId > 4294967295)) notFound();
-    return <ActivityReviews key={reviewId ?? 'list'} officer={officer} reviewId={reviewId} activities={officer && (data.user.type === 'truong_khoa' || (data.user.type === 'truong_phong_ctsv' && data.user.departmentId === 'CTSV'))
-      ? data.activities.filter(({ status }) => status === 'pending_completed') : null} />;
+    const tab = query.tab === 'completion' || query.tab === 'history' ? query.tab : 'publication';
+    return <ActivityReviews key={reviewId ?? tab} officer={officer} reviewId={reviewId} tab={tab} activities={officer && (data.user.type === 'truong_khoa' || (data.user.type === 'truong_phong_ctsv' && data.user.departmentId === 'CTSV'))
+      ? data.activities.filter(({ status }) => status === (tab === 'history' ? 'completed' : 'pending_completed')) : null} />;
   }
   if (query.editor !== undefined) {
     if (data.user.role !== 'staff' || typeof query.editor !== 'string' || (query.editor !== 'new' && !/^[1-9]\d*$/.test(query.editor))) notFound();
     const id = query.editor === 'new' ? null : Number(query.editor);
     if (id !== null && (!Number.isSafeInteger(id) || id > 4294967295)) notFound();
-    const confirmPublish = id !== null && query.action === 'publish';
-    return <ActivityEditor key={`${data.user.id}:${query.editor}:${confirmPublish}`} actorId={data.user.id} id={id} confirmPublish={confirmPublish}
+    if (id !== null && query.action === 'publish') redirect(`/system?view=activities&activity=${id}`);
+    return <ActivityEditor key={`${data.user.id}:${query.editor}`} actorId={data.user.id} id={id}
       openConfiguration={query.tab === 'configuration'} savedActivity={data.activities.find((activity) => activity.id === id && activity.ownerId === data.user.id)}
       serverTime={data.serverTime} />;
   }

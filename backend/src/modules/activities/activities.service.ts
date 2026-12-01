@@ -1,6 +1,7 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, UnauthorizedException, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, ServiceUnavailableException, UnauthorizedException, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { beforeRegistrationDeadline, canPublishByStartDate } from '../../common/registration-deadline';
+import { validateScheduleTime } from '../../common/schedule-time';
 import type { IncomingMessage } from 'node:http';
 import { PrismaService } from '../../prisma/prisma.service';
 import { Prisma } from '../../generated/prisma/client';
@@ -12,6 +13,18 @@ import { activityPlanName, activityPlanUrl, readActivityPlan, storeActivityPlan 
 import { canFinalizeActivity, canReviewActivity, departmentReviewPositions, facultyReviewPositions, studentActivityScope } from './activity-scope';
 
 const revision = (row: unknown) => createHash('sha256').update(JSON.stringify(row)).digest('hex');
+const automaticCompletion = true;
+
+const dueCompletion = (now: Date): Prisma.hoat_dongWhereInput => ({
+  trang_thai: 'pending_completed',
+  chi_tiet_hoat_dong: {
+    thoi_gian_ket_thuc: { lte: now },
+    phien_diem_danh: {
+      some: { loai_diem_danh: 'check_out' },
+      none: { loai_diem_danh: 'check_out', thoi_gian_ket_thuc: { gt: now } },
+    },
+  },
+});
 
 @Injectable()
 export class ActivitiesService implements OnApplicationBootstrap, OnModuleDestroy {
@@ -53,6 +66,18 @@ export class ActivitiesService implements OnApplicationBootstrap, OnModuleDestro
           await this.prisma.runInTransaction((tx) => this.applyOngoingTransition(tx, id, 'issues', undefined, true));
         } catch {
           this.logger.warn(`Could not close expired incident for activity ${id}. The next check will retry.`);
+        }
+      }
+      if (automaticCompletion) {
+        const dueActivities = await this.prisma.hoat_dong.findMany({
+          where: dueCompletion(new Date()), select: { id_hoat_dong: true },
+        });
+        for (const { id_hoat_dong: id } of dueActivities) {
+          try {
+            await this.completeActivity(id);
+          } catch {
+            this.logger.warn(`Could not complete activity ${id}. The next check will retry.`);
+          }
         }
       }
       await this.attendance.openDueSessions();
@@ -149,9 +174,13 @@ export class ActivitiesService implements OnApplicationBootstrap, OnModuleDestro
       where, orderBy: { id_yeu_cau_duyet: 'desc' },
       select: { id_yeu_cau_duyet: true, id_hoat_dong: true, lan_gui: true, trang_thai: true, thoi_gian_gui: true, anh_chup_ho_so: true },
     });
-    return reviews.map(({ anh_chup_ho_so, ...review }) => ({
-      ...review, name: (anh_chup_ho_so as { row: { ten_hoat_dong: string } }).row.ten_hoat_dong,
-    }));
+    return reviews.map(({ anh_chup_ho_so, ...review }) => {
+      const { row, savedDetail } = anh_chup_ho_so as {
+        row: { ten_hoat_dong: string };
+        savedDetail?: { thoi_gian_bat_dau: string; thoi_gian_ket_thuc: string } | null;
+      };
+      return { ...review, name: row.ten_hoat_dong, startAt: savedDetail?.thoi_gian_bat_dau ?? null, endAt: savedDetail?.thoi_gian_ket_thuc ?? null };
+    });
   }
   async review(user: Principal, id: number) {
     const { anh_chup_ho_so, hoat_dong, ...review } = await this.accessibleReview(this.prisma, user, id);
@@ -166,7 +195,10 @@ export class ActivitiesService implements OnApplicationBootstrap, OnModuleDestro
     ]);
     return { ...review, activityStatus: hoat_dong.trang_thai, name: row.ten_hoat_dong, description: row.mo_ta, scope: row.pham_vi,
       facultyId: row.id_khoa, cohortIds, detail: savedDetail, points: row.diem_hoat_dong, capacity: row.gioi_han_dang_ky,
-      audience: row.id_khoa ? faculty?.ten_khoa ?? row.id_khoa : cohortIds.map((cohortId) => cohorts.find(({ id_khoa_hoc }) => id_khoa_hoc === cohortId)?.ten_khoa_hoc ?? String(cohortId)).join(', '),
+      audience: [
+        row.id_khoa && (faculty?.ten_khoa ?? row.id_khoa),
+        cohortIds.map((cohortId) => cohorts.find(({ id_khoa_hoc }) => id_khoa_hoc === cohortId)?.ten_khoa_hoc ?? String(cohortId)).join(', '),
+      ].filter(Boolean).join(' · '),
       planName: activityPlanName(row.ke_hoach_hoat_dong), letterName: activityPlanName(row.cong_van) };
   }
   async reviewDocument(user: Principal, id: number, kind: 'plan' | 'letter') {
@@ -185,17 +217,19 @@ export class ActivitiesService implements OnApplicationBootstrap, OnModuleDestro
       await tx.$queryRaw`SELECT id_hoat_dong FROM hoat_dong WHERE id_hoat_dong = ${target.id_hoat_dong} FOR UPDATE`;
       const review = await this.accessibleReview(tx, user, id);
       const rejectionReason = decision === 'rejected' ? reason!.trim() : null;
-      if (review.id_nguoi_duyet === user.id && review.trang_thai === decision && review.ly_do_tu_choi === rejectionReason) return { id, status: decision };
+      if (review.id_nguoi_duyet === user.id && review.trang_thai === decision && review.ly_do_tu_choi === rejectionReason) {
+        return { id, status: decision, thoi_gian_xu_ly: review.thoi_gian_xu_ly };
+      }
       if (review.trang_thai !== 'pending' || review.hoat_dong.trang_thai !== 'draft') throw new ConflictException('Hồ sơ đã được xử lý.');
-      await tx.yeu_cau_duyet_hoat_dong.update({ where: { id_yeu_cau_duyet: id }, data: {
+      const { thoi_gian_xu_ly } = await tx.yeu_cau_duyet_hoat_dong.update({ where: { id_yeu_cau_duyet: id }, data: {
         id_nguoi_duyet: user.id, trang_thai: decision, ly_do_tu_choi: rejectionReason, thoi_gian_xu_ly: new Date(),
-      } });
+      }, select: { thoi_gian_xu_ly: true } });
       await tx.thong_bao.create({ data: {
         id_hoat_dong: target.id_hoat_dong, id_yeu_cau_duyet: id, loai_thong_bao: 'ACTIVITY_REVIEW_DECIDED',
         tieu_de: decision === 'approved' ? 'Hồ sơ hoạt động đã được duyệt' : 'Hồ sơ hoạt động bị từ chối',
         noi_dung: review.hoat_dong.ten_hoat_dong, nguoi_nhan_thong_bao: { create: { id_nguoi_dung: review.id_nguoi_gui } },
       } });
-      return { id, status: decision };
+      return { id, status: decision, thoi_gian_xu_ly };
     });
   }
   async image(request: IncomingMessage, id: number) {
@@ -330,17 +364,28 @@ export class ActivitiesService implements OnApplicationBootstrap, OnModuleDestro
   async finalize(user: Principal, id: number) {
     if (user.role !== 'can_bo_chuc_nang' && user.role !== 'can_bo_khoa') throw new ForbiddenException();
     if (!Number.isSafeInteger(id) || id < 1 || id > 4294967295) throw new BadRequestException();
+    return this.completeActivity(id, user);
+  }
+
+  private completeActivity(id: number, user?: Principal) {
     return this.prisma.runInTransaction(async (tx) => {
-      const officer = await this.auth.lockForWrite(tx, user, user.role);
+      const officer = user && await this.auth.lockForWrite(tx, user, user.role);
       await tx.$queryRaw`SELECT id_hoat_dong FROM hoat_dong WHERE id_hoat_dong = ${id} FOR UPDATE`;
       const where = { id_hoat_dong: id };
-      const activity = await tx.hoat_dong.findUnique({
-        where, select: { trang_thai: true, ten_hoat_dong: true, pham_vi: true, id_khoa: true, chi_tiet_hoat_dong: {
+      const activity = await tx.hoat_dong.findFirst({
+        where: user ? where : { ...where, ...dueCompletion(new Date()) },
+        select: { trang_thai: true, ten_hoat_dong: true, pham_vi: true, id_khoa: true, chi_tiet_hoat_dong: {
           select: { id_chi_tiet_hoat_dong: true },
         } },
       });
-      if (!activity) throw new NotFoundException();
-      if (!canFinalizeActivity(officer, activity)) throw new ForbiddenException();
+      if (!activity) {
+        if (user) throw new NotFoundException();
+        return;
+      }
+      if (officer && !canFinalizeActivity(officer, activity)) throw new ForbiddenException();
+      if (user && automaticCompletion) {
+        throw new ServiceUnavailableException('Dịch vụ xác nhận hoàn thành tạm thời không khả dụng.');
+      }
       if (activity.trang_thai === 'completed') return { id, status: 'completed' };
       const detail = activity.chi_tiet_hoat_dong;
       if (activity.trang_thai !== 'pending_completed' || !detail) {
@@ -465,6 +510,7 @@ export class ActivitiesService implements OnApplicationBootstrap, OnModuleDestro
       let hasPlan = Boolean(planKey);
       let reviewId: number | undefined;
       let requiresReview = true;
+      let requiresCheckout = id === undefined;
       const ids = [...new Set(body.assignments?.map(({ userId }) => userId))];
       if (body.publish) {
         const lockIds = [...new Set([user.id, ...ids])].sort((a, b) => a - b);
@@ -480,6 +526,10 @@ export class ActivitiesService implements OnApplicationBootstrap, OnModuleDestro
           if (id !== undefined && id !== sent.id_hoat_dong) throw new ConflictException('Mã gửi đã được dùng cho hoạt động khác.');
           return { id: sent.id_hoat_dong, reviewId: sent.id_yeu_cau_duyet, replayed: true };
         }
+      }
+      if (id === undefined && (!body.attendanceSessions?.some(({ type }) => type === 'check_in') ||
+        !body.attendanceSessions.some(({ type }) => type === 'check_out'))) {
+        throw new BadRequestException({ code: 'ATTENDANCE_SESSIONS_REQUIRED', message: 'Cấu hình cả phiên Check-in và Check-out để tạo hoạt động.' });
       }
       if (body.submitReview) {
         // Lock before the activity so leadership changes and decisions can finish without a lock cycle.
@@ -519,6 +569,9 @@ export class ActivitiesService implements OnApplicationBootstrap, OnModuleDestro
         if (!latest && imageKey !== undefined) previousImage = current.hinh_anh;
         if (!latest && planKey !== undefined) previousPlan = current.ke_hoach_hoat_dong;
         const detail = current.chi_tiet_hoat_dong;
+        requiresCheckout = detail?.yeu_cau_check_out ?? false;
+        if (body.startAt) validateScheduleTime(new Date(body.startAt), detail?.thoi_gian_bat_dau);
+        if (body.endAt) validateScheduleTime(new Date(body.endAt), detail?.thoi_gian_ket_thuc);
         if (detail) {
           const where = { id_chi_tiet_hoat_dong: detail.id_chi_tiet_hoat_dong };
           if (await tx.phan_cong_nhiem_vu.count({ where })) throw new ConflictException();
@@ -541,12 +594,12 @@ export class ActivitiesService implements OnApplicationBootstrap, OnModuleDestro
           locationNote: body.locationNote === undefined ? detail?.ghi_chu_dia_diem ?? null : body.locationNote,
           latitude: body.latitude === undefined ? detail?.vi_do == null ? null : Number(detail.vi_do) : body.latitude,
           longitude: body.longitude === undefined ? detail?.kinh_do == null ? null : Number(detail.kinh_do) : body.longitude,
-          requiresCheckout: body.requiresCheckout ?? detail?.yeu_cau_check_out ?? false,
         };
       }
       if (body.submitReview) {
         if (!hasPlan) throw new BadRequestException({ code: 'PLAN_REQUIRED', message: 'Đính kèm kế hoạch để gửi xét duyệt.' });
-        if (!scope || (scope === 'khoa' ? !facultyId || cohortIds.length : facultyId || (scope === 'khoa_hoc') !== Boolean(cohortIds.length))) {
+        if (!scope || (scope === 'khoa' && !facultyId) || (scope === 'khoa_hoc' && !cohortIds.length) ||
+          (scope === 'toan_truong' && (facultyId || cohortIds.length))) {
           throw new BadRequestException({ code: 'INVALID_SCOPE', message: 'Chọn phạm vi và đối tượng tham gia phù hợp.' });
         }
       }
@@ -559,6 +612,10 @@ export class ActivitiesService implements OnApplicationBootstrap, OnModuleDestro
         throw new BadRequestException('Khóa học không hợp lệ.');
       }
       const hasDates = !!body.startAt && !!body.endAt;
+      if (id === undefined && hasDates) {
+        validateScheduleTime(new Date(body.startAt!));
+        validateScheduleTime(new Date(body.endAt!));
+      }
       if (body.attendanceSessions?.length && (!hasDates || body.latitude == null || body.longitude == null)) {
         throw new BadRequestException({ code: 'VALIDATION_ERROR', message: 'Nhập lịch và ghim vị trí trước khi lưu phiên điểm danh.' });
       }
@@ -601,7 +658,7 @@ export class ActivitiesService implements OnApplicationBootstrap, OnModuleDestro
         });
       }
       if (hasDates) {
-        const detail = { thoi_gian_bat_dau: new Date(body.startAt!), thoi_gian_ket_thuc: new Date(body.endAt!), dia_diem: body.location ?? null, ghi_chu_dia_diem: body.locationNote?.trim() || null, vi_do: body.latitude ?? null, kinh_do: body.longitude ?? null, yeu_cau_check_out: body.requiresCheckout ?? false };
+        const detail = { thoi_gian_bat_dau: new Date(body.startAt!), thoi_gian_ket_thuc: new Date(body.endAt!), dia_diem: body.location ?? null, ghi_chu_dia_diem: body.locationNote?.trim() || null, vi_do: body.latitude ?? null, kinh_do: body.longitude ?? null, yeu_cau_check_out: requiresCheckout };
         const savedDetail = await tx.chi_tiet_hoat_dong.upsert({ where: { id_hoat_dong: row.id_hoat_dong }, create: { ...detail, id_hoat_dong: row.id_hoat_dong }, update: detail });
         if (body.attendanceSessions?.length) await this.attendance.configureNewActivity(tx, savedDetail, body.attendanceSessions);
         const version = revision({ row, savedDetail, cohortIds });
@@ -647,7 +704,7 @@ export class ActivitiesService implements OnApplicationBootstrap, OnModuleDestro
           } });
         }
       } else {
-        if (body.location || body.locationNote || body.latitude != null || body.longitude != null || body.requiresCheckout) throw new BadRequestException({ code: 'VALIDATION_FAILED', message: 'Nhập đủ lịch trước khi lưu địa điểm, tọa độ hoặc yêu cầu Checkout.' });
+        if (body.location || body.locationNote || body.latitude != null || body.longitude != null || requiresCheckout) throw new BadRequestException({ code: 'VALIDATION_FAILED', message: 'Nhập đủ lịch trước khi lưu địa điểm, tọa độ hoặc cấu hình điểm danh.' });
         await tx.chi_tiet_hoat_dong.deleteMany({ where: { id_hoat_dong: row.id_hoat_dong } });
       }
       return { id: row.id_hoat_dong, previousImage, previousPlan, reviewId };

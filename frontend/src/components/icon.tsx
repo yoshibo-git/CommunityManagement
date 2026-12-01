@@ -4,6 +4,8 @@ const paths = {
   chevronDown: 'm6 9 6 6 6-6',
   arrowRight: 'M4 12h16m-6-6 6 6-6 6',
   arrowLeft: 'M20 12H4m6-6-6 6 6 6',
+  download: 'M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5',
+  upload: 'M12 15V3m-5 5 5-5 5 5M4 15v5h16v-5',
   document: 'M14 2H5v20h14V7zM14 2v6h5M8 12h8M8 16h6',
   chart: 'M4 3v18h17M8 17v-5m5 5V7m5 10V4',
   bell: 'M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4',

@@ -75,6 +75,6 @@ export function PublicActivities() {
   }, []);
   if (failed) return <div className="surface workspace-empty" role="alert">Không thể tải hoạt động. Vui lòng tải lại trang.</div>;
   if (!items) return <p role="status">Đang tải hoạt động…</p>;
-  return items.length ? <div className="workspace-card-grid public-activity-grid" role="region" aria-label="Danh sách hoạt động cộng đồng" tabIndex={0}>{items.map((item) => <article key={item.id} className="surface activity-card"><ActivityMedia src={item.imageUrl} /><h3>{item.name}</h3>{item.status && <div><ActivityStatusLabel status={item.status} /></div>}<p>{item.startAt ? formatDate(item.startAt) : 'Chưa có lịch'}</p><p>{item.location}</p></article>)}</div> : <div className="surface workspace-empty"><Icon name="calendar" /><h3>Chưa có hoạt động nào!</h3></div>;
+  return items.length ? <div className="workspace-card-grid public-activity-grid" role="region" aria-label="Danh sách hoạt động cộng đồng" tabIndex={0}>{items.map((item) => <article key={item.id} className="surface activity-card"><ActivityMedia src={item.imageUrl} /><div className="activity-card-top"><h3>{item.name}</h3>{item.status && <ActivityStatusLabel status={item.status} />}</div><p>{item.startAt ? formatDate(item.startAt) : 'Chưa có lịch'}</p><p>{item.location}</p></article>)}</div> : <div className="surface workspace-empty"><Icon name="calendar" /><h3>Chưa có hoạt động nào!</h3></div>;
 }
 

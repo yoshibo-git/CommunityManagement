@@ -41,8 +41,21 @@ for (const account of [
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(destination);
     await expect(page.getByRole('link', { name: 'Đề xuất hoạt động', exact: true })).toHaveCount(0);
     if (account.role === 'admin') {
-      for (const username of ['sinhvien1', 'canbo1']) await expect(page.getByRole('cell', { name: username, exact: true })).toBeVisible();
+      const accountTabs = page.getByRole('group', { name: 'Nhóm tài khoản' });
+      await expect(accountTabs.getByRole('button')).toHaveText(['Sinh viên', 'Quản lý', 'Chuyên môn', 'Chức năng']);
+      await expect(accountTabs.getByRole('button', { name: 'Sinh viên', pressed: true })).toBeVisible();
+      await expect(page.getByRole('cell', { name: 'sinhvien1', exact: true })).toBeVisible();
+      await expect(page.getByRole('cell', { name: 'canbo1', exact: true })).toHaveCount(0);
       await expect(page.getByRole('cell', { name: 'admin1', exact: true })).toHaveCount(0);
+      for (const [label, role] of [['Chuyên môn', 'can_bo_khoa'], ['Chức năng', 'can_bo_chuc_nang'], ['Quản lý', 'staff']]) {
+        const response = page.waitForResponse((candidate) => {
+          const url = new URL(candidate.url());
+          return url.pathname === '/api/backend/users' && url.searchParams.get('role') === role && url.searchParams.get('page') === '1';
+        });
+        await accountTabs.getByRole('button', { name: label, exact: true }).click();
+        expect((await response).ok()).toBeTruthy();
+        await expect(accountTabs.getByRole('button', { name: label, pressed: true })).toBeVisible();
+      }
       const accountsTable = page.getByRole('region', { name: 'Danh sách tài khoản' });
       await expect(accountsTable.getByRole('columnheader')).toHaveText(['Mã số định danh', 'Họ và tên', 'Email', 'Trạng thái', 'Thao tác']);
       await accountsTable.getByRole('button', { name: 'canbo1', exact: true }).click();
@@ -57,11 +70,20 @@ for (const account of [
       await expect(categories.getByRole('button')).toHaveText(['Tài khoản', 'Phòng ban', 'Điểm hoạt động']);
       await expect(page.getByRole('combobox', { name: 'Khoa', exact: true })).toBeVisible();
       await expect(page.getByRole('combobox', { name: 'Khóa học', exact: true })).toBeVisible();
-      await expect(page.getByRole('combobox', { name: 'Vai trò' }).locator('option[value="user"]')).toHaveCount(0);
+      await expect(page.getByRole('combobox', { name: 'Vai trò' })).toHaveCount(0);
       await page.getByRole('searchbox', { name: 'Tìm tài khoản' }).fill('canbo1');
       await expect(page.getByRole('cell', { name: 'sinhvien1', exact: true })).toHaveCount(0);
       await expect(page.getByRole('cell', { name: 'canbo1', exact: true })).toBeVisible();
-      await page.getByRole('link', { name: 'Tạo tài khoản', exact: true }).click();
+      const filter = page.getByRole('combobox', { name: 'Trạng thái', exact: true });
+      const filtered = page.waitForResponse((response) => {
+        const url = new URL(response.url());
+        return url.pathname === '/api/backend/users' && url.searchParams.get('status') === 'locked' &&
+          url.searchParams.get('role') === 'staff' && url.searchParams.get('search') === 'canbo1';
+      });
+      await filter.selectOption('locked');
+      expect((await filtered).ok()).toBeTruthy();
+      await expect(page.getByText('Không tìm thấy tài khoản phù hợp.')).toBeVisible();
+      await accountTabs.locator('..').getByRole('link', { name: 'Tạo tài khoản', exact: true }).click();
       await expect(page).toHaveURL('/system?view=accounts&action=create');
       await expect(page.getByRole('heading', { name: 'Tạo tài khoản', exact: true })).toBeVisible();
       await expect(page.getByRole('dialog', { name: 'Tạo tài khoản' })).toHaveCount(0);
@@ -72,7 +94,12 @@ for (const account of [
       const uploads = create.getByRole('region', { name: 'Danh sách tải lên' });
       await uploads.getByRole('button', { name: 'Hướng dẫn', exact: true }).click();
       const guide = uploads.getByRole('dialog', { name: 'Hướng dẫn' });
-      await expect(guide).toContainText('Hàng đầu tiên gồm 6 cột: STT');
+      await expect(guide).not.toContainText('mau_du_lieu_tai_khoan.xlsx');
+      const download = page.waitForEvent('download');
+      await guide.getByRole('link', { name: 'Mẫu tài khoản', exact: true }).click();
+      const template = await download;
+      expect(template.suggestedFilename()).toBe('mau_du_lieu_tai_khoan.xlsx');
+      expect(await template.failure()).toBeNull();
       await expect(guide).toContainText('Tối đa 250 tài khoản và 5 MiB mỗi tệp');
       await expect(guide).toContainText('PDF tối đa 50 trang');
       await guide.getByRole('button', { name: 'Đóng', exact: true }).click();
@@ -81,6 +108,8 @@ for (const account of [
       const checkFile = uploads.getByRole('button', { name: 'Kiểm tra', exact: true });
       await expect(checkFile).toBeDisabled();
       await expect(create.getByRole('combobox', { name: 'Chức trách' })).toBeDisabled();
+      await expect(create.getByRole('combobox', { name: 'Đơn vị chức năng' })).toBeVisible();
+      await expect(create.getByRole('combobox', { name: 'Đơn vị chức năng' })).toBeDisabled();
       const management = create.getByRole('region', { name: 'Quản lý tài khoản' });
       const confirmAccount = management.getByRole('button', { name: 'Xác nhận', exact: true });
       await expect(confirmAccount).toBeEnabled();
@@ -97,12 +126,14 @@ for (const account of [
       await checkFile.click();
       await expect(uploads.getByRole('columnheader', { name: 'STT', exact: true })).toBeVisible();
       await expect(uploads.getByRole('cell', { name: '1', exact: true })).toBeVisible();
-      await expect(uploads.getByRole('cell', { name: 'Công nghệ thông tin', exact: true })).toBeVisible();
+      await expect(uploads.getByRole('cell', { name: 'Công nghệ thông tin · Phòng CTSV', exact: true })).toBeVisible();
       await expect(confirmAccount).toBeDisabled();
       await uploads.getByRole('button', { name: 'ctsv_test', exact: true }).click();
       await expect(create.getByRole('textbox', { name: 'Mã số định danh' })).toHaveValue('ctsv_test');
       await expect(create.getByRole('combobox', { name: 'Vai trò' })).toHaveValue('can_bo_chuc_nang');
-      await expect(create.getByRole('combobox', { name: 'Đơn vị công tác' })).toHaveValue('CTSV');
+      await expect(create.getByRole('combobox', { name: 'Đơn vị chức năng' })).toBeEnabled();
+      await expect(create.getByRole('combobox', { name: 'Đơn vị chức năng' })).toHaveValue('CTSV');
+      await expect(management.getByRole('combobox', { name: 'Khoa', exact: true })).toBeDisabled();
       await expect(create.getByRole('combobox', { name: 'Chức trách' }).locator('option[value="deputy"]')).toHaveText('Phó phòng');
       await management.getByRole('textbox', { name: 'Mã số định danh' }).fill('ctsv_updated');
       const editPreview = page.waitForRequest('**/api/backend/users/import/preview');

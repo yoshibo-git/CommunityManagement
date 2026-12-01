@@ -1,6 +1,7 @@
 'use client';
 
 import { ServiceNotice } from './service-notice';
+import { DateTimeField } from './date-time-field';
 
 export function ProposalForm() {
   return <form className="surface proposal-form" onSubmit={(event) => event.preventDefault()} aria-label="Đề xuất hoạt động">
@@ -15,7 +16,7 @@ export function ProposalForm() {
       <div className="field span-all"><label htmlFor="activityName">Tên hoạt động <span aria-hidden="true">*</span></label><input id="activityName" name="activityName" maxLength={255} placeholder="Điền vào tên hoạt động" required /></div>
       <div className="field span-all"><label htmlFor="description">Mô tả hoạt động</label><textarea id="description" name="description" rows={5} placeholder="Mục tiêu, nội dung chính, đối tượng tham gia và giá trị mang lại cho cộng đồng…" /></div>
       <div className="field span-all"><label htmlFor="location">Địa điểm dự kiến</label><textarea id="location" name="location" rows={2} placeholder="Địa điểm tổ chức hoạt động" /></div>
-      <div className="field span-all"><label htmlFor="proposedAt">Thời gian dự kiến</label><input id="proposedAt" name="proposedAt" type="datetime-local" aria-describedby="time-hint" /><p className="field-hint" id="time-hint">Chọn thời gian trong tương lai, theo giờ Việt Nam (UTC+7).</p></div>
+      <div className="field span-all"><DateTimeField label="Thời gian dự kiến" name="proposedAt" /><p className="field-hint">Chọn thời gian trong tương lai, theo giờ Việt Nam (UTC+7).</p></div>
     </div></fieldset>
     <label className="checkbox-field"><input type="checkbox" name="confirmation" required /><span>Tôi xác nhận thông tin trong đề xuất là chính xác.</span></label>
     <ServiceNotice title="Chưa thể gửi đề xuất">Dịch vụ tiếp nhận hiện chưa khả dụng. Nội dung bạn nhập chưa được gửi hoặc lưu lại.</ServiceNotice>

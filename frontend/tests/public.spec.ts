@@ -112,9 +112,16 @@ test('password visibility works before typing, after blur/refocus and with the k
 
 test('proposal form contains all documented fields and does not submit unavailable service', async ({ page }) => {
   await page.goto('/proposals');
-  for (const label of ['Tên đơn vị', 'Loại đơn vị', 'Người liên hệ', 'Số điện thoại', 'Email liên hệ', 'Tên hoạt động', 'Mô tả hoạt động', 'Địa điểm dự kiến', 'Thời gian dự kiến']) {
+  for (const label of ['Tên đơn vị', 'Loại đơn vị', 'Người liên hệ', 'Số điện thoại', 'Email liên hệ', 'Tên hoạt động', 'Mô tả hoạt động', 'Địa điểm dự kiến']) {
     await expect(page.getByLabel(label)).toBeVisible();
   }
+  const schedule = page.getByRole('group', { name: 'Thời gian dự kiến' });
+  await expect(schedule.getByLabel('Phút').locator('option')).toHaveText(['—', '00', '05', '10', '15', '20', '25', '30', '35', '40', '45', '50', '55']);
+  await schedule.getByLabel('Ngày').fill('2030-12-02');
+  await schedule.getByLabel('Giờ').selectOption('00');
+  await expect(page.locator('[name="proposedAt"]')).toHaveValue('invalid');
+  await schedule.getByLabel('Phút').selectOption('05');
+  await expect(page.locator('[name="proposedAt"]')).toHaveValue('2030-12-01T17:05:00.000Z');
   await page.getByLabel('Tên đơn vị').fill('Tên đơn vị rất dài '.repeat(10));
   await page.getByLabel('Tên hoạt động').fill('Hoạt động cộng đồng');
   await page.getByLabel('Tôi xác nhận').check();
@@ -134,7 +141,7 @@ test('keyboard skip link, reduced motion and narrow reflow remain usable', async
   for (const route of pages) {
     await page.goto(route.path);
     await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), route.path).toBe(true);
   }
 });
 

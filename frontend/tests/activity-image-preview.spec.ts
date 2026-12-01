@@ -54,7 +54,7 @@ test('editor previews the chosen image and discarding the selection preserves th
   await expect(fileName).toHaveValue('anh-da-luu.png');
   await page.locator('#activity-image').setInputFiles({ name: 'anh-moi.png', mimeType: 'image/png', buffer: png });
   await expect(fileName).toHaveValue('anh-moi.png');
-  await upload.getByRole('button', { name: 'Xem', exact: true }).click();
+  await upload.getByRole('button', { name: 'Xem ảnh minh họa', exact: true }).click();
   const preview = page.getByRole('dialog', { name: 'Xem trước ảnh trong biểu mẫu' });
   await expect(preview.getByRole('heading', { name: 'Hình ảnh minh họa' })).toBeVisible();
   await expect(preview.locator('.activity-lightbox-header')).toHaveCSS('border-bottom-width', '1px');
@@ -63,7 +63,7 @@ test('editor previews the chosen image and discarding the selection preserves th
   await upload.getByRole('button', { name: 'Gỡ ảnh' }).click();
   await page.reload();
   await expect(fileName).toHaveValue('anh-da-luu.png');
-  await upload.getByRole('button', { name: 'Xem', exact: true }).click();
+  await upload.getByRole('button', { name: 'Xem ảnh minh họa', exact: true }).click();
   await expect(preview.getByRole('img')).toHaveAttribute('src', /\/image\?v=/);
 });
 

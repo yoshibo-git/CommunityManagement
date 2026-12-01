@@ -2,11 +2,12 @@
 
 import { useId, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import type { SystemActivity } from '@/lib/workspace';
+import { automaticActivityCompletion, type SystemActivity } from '@/lib/workspace';
 import { useToast } from './toast';
 
 const actions = {
-  'end-early': { label: 'Kết thúc', title: 'Xác nhận kết thúc sớm', success: 'Hoạt động đã chuyển sang Chờ xác nhận hoàn thành.' },
+  'end-early': { label: 'Kết thúc', title: 'Xác nhận kết thúc sớm', success: automaticActivityCompletion
+    ? 'Hoạt động đang chờ chốt kết quả.' : 'Hoạt động đã chuyển sang Chờ xác nhận hoàn thành.' },
   incident: { label: 'Sự cố', title: 'Xác nhận báo sự cố', success: 'Hoạt động đã tạm ngưng do sự cố.' },
   resume: { label: 'Tiếp tục', title: 'Xác nhận tiếp tục hoạt động', success: 'Hoạt động đã tiếp tục.' },
   'close-incident': { label: 'Kết thúc', title: 'Xác nhận kết thúc do sự cố', success: 'Hoạt động đã kết thúc do sự cố.' },
@@ -68,7 +69,8 @@ export function OngoingActivityAction({ activity, action, enabled, detail = fals
         : action === 'resume' ? `“${activity.name}” sẽ tiếp tục diễn ra.`
           : action === 'close-incident' ? `“${activity.name}” sẽ chuyển sang Kết thúc do sự cố.`
             : action === 'finalize' ? `Kết quả điểm danh đã lưu của “${activity.name}” sẽ được dùng để chốt kết quả tham gia.`
-              : `“${activity.name}” sẽ chuyển sang Chờ xác nhận hoàn thành.`}</p>
+              : automaticActivityCompletion ? `“${activity.name}” sẽ được chốt khi đến giờ kết thúc đã đặt và hết giờ Check-out.`
+                : `“${activity.name}” sẽ chuyển sang Chờ xác nhận hoàn thành.`}</p>
       <form onSubmit={(event) => { event.preventDefault(); void submit(new FormData(event.currentTarget)); }}>
         <fieldset disabled={pending} className="ongoing-activity-fields">
           {incident && <label className="field">Lý do sự cố<textarea name="reason" required maxLength={1000} /></label>}
