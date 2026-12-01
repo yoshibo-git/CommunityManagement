@@ -19,6 +19,15 @@ CREATE TABLE IF NOT EXISTS khoa (
     PRIMARY KEY (id_khoa)
 ) ENGINE=InnoDB;
 
+CREATE TABLE IF NOT EXISTS phong_ban (
+    id_phong_ban VARCHAR(20) NOT NULL,
+    ten_phong_ban VARCHAR(150) NOT NULL,
+    PRIMARY KEY (id_phong_ban)
+) ENGINE=InnoDB;
+
+INSERT INTO phong_ban (id_phong_ban, ten_phong_ban) VALUES ('CTSV', 'Phòng CTSV')
+ON DUPLICATE KEY UPDATE id_phong_ban = phong_ban.id_phong_ban;
+
 -- ------------------------------------------------------------
 -- 2. Vai tro va nguoi dung
 -- ------------------------------------------------------------
@@ -30,10 +39,18 @@ CREATE TABLE IF NOT EXISTS vai_tro (
     UNIQUE KEY uq_vai_tro_ten (ten_vai_tro)
 ) ENGINE=InnoDB;
 
+CREATE TABLE IF NOT EXISTS khoa_hoc (
+    id_khoa_hoc INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    ten_khoa_hoc VARCHAR(30) NOT NULL,
+    PRIMARY KEY (id_khoa_hoc),
+    UNIQUE KEY uq_khoa_hoc_ten (ten_khoa_hoc)
+) ENGINE=InnoDB;
+
 CREATE TABLE IF NOT EXISTS nguoi_dung (
     id_nguoi_dung INT UNSIGNED NOT NULL AUTO_INCREMENT,
     id_vai_tro INT UNSIGNED NOT NULL,
     id_khoa VARCHAR(20) NULL,
+    id_phong_ban VARCHAR(20) NULL,
     loai_nguoi_dung VARCHAR(30) NULL,
     ten_dang_nhap VARCHAR(100) NOT NULL,
     mat_khau VARCHAR(255) NOT NULL,
@@ -41,17 +58,26 @@ CREATE TABLE IF NOT EXISTS nguoi_dung (
     email VARCHAR(150) NOT NULL,
     so_dien_thoai VARCHAR(20) NULL,
     trang_thai VARCHAR(30) NOT NULL DEFAULT 'active',
+    thong_tin_khoa JSON NULL,
     PRIMARY KEY (id_nguoi_dung),
     UNIQUE KEY uq_nguoi_dung_ten_dang_nhap (ten_dang_nhap),
     UNIQUE KEY uq_nguoi_dung_email (email),
     KEY idx_nguoi_dung_vai_tro (id_vai_tro),
     KEY idx_nguoi_dung_khoa (id_khoa),
+    KEY idx_nguoi_dung_phong_ban (id_phong_ban),
+    CONSTRAINT fk_nguoi_dung_phong_ban
+        FOREIGN KEY (id_phong_ban) REFERENCES phong_ban (id_phong_ban)
+        ON UPDATE CASCADE ON DELETE SET NULL,
     CONSTRAINT fk_nguoi_dung_vai_tro
         FOREIGN KEY (id_vai_tro) REFERENCES vai_tro (id_vai_tro)
         ON UPDATE CASCADE ON DELETE RESTRICT,
     CONSTRAINT fk_nguoi_dung_khoa
         FOREIGN KEY (id_khoa) REFERENCES khoa (id_khoa)
-        ON UPDATE CASCADE ON DELETE SET NULL
+        ON UPDATE CASCADE ON DELETE SET NULL,
+    id_khoa_hoc INT UNSIGNED NULL,
+    INDEX idx_nguoi_dung_khoa_hoc (id_khoa_hoc),
+    CONSTRAINT fk_nguoi_dung_khoa_hoc FOREIGN KEY (id_khoa_hoc)
+        REFERENCES khoa_hoc (id_khoa_hoc) ON DELETE SET NULL ON UPDATE CASCADE
 ) ENGINE=InnoDB;
 
 -- ------------------------------------------------------------
@@ -150,7 +176,13 @@ CREATE TABLE IF NOT EXISTS hoat_dong (
         ON UPDATE CASCADE ON DELETE SET NULL,
     CONSTRAINT fk_hoat_dong_nguoi_tao
         FOREIGN KEY (id_nguoi_tao) REFERENCES nguoi_dung (id_nguoi_dung)
-        ON UPDATE CASCADE ON DELETE RESTRICT
+        ON UPDATE CASCADE ON DELETE RESTRICT,
+    pham_vi VARCHAR(30) NULL,
+    id_khoa VARCHAR(20) NULL,
+    cong_van VARCHAR(500) NULL,
+    INDEX idx_hoat_dong_khoa (id_khoa),
+    CONSTRAINT fk_hoat_dong_khoa FOREIGN KEY (id_khoa)
+        REFERENCES khoa (id_khoa) ON DELETE RESTRICT ON UPDATE CASCADE
 ) ENGINE=InnoDB;
 
 CREATE TABLE IF NOT EXISTS chi_tiet_hoat_dong (
@@ -300,6 +332,42 @@ CREATE TABLE IF NOT EXISTS diem_minh_chung (
 -- ------------------------------------------------------------
 -- 11. Thong bao va nguoi nhan thong bao
 -- ------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS hoat_dong_khoa_hoc (
+    id_hoat_dong INT UNSIGNED NOT NULL,
+    id_khoa_hoc INT UNSIGNED NOT NULL,
+    PRIMARY KEY (id_hoat_dong, id_khoa_hoc),
+    KEY idx_hdkh_khoa_hoc (id_khoa_hoc),
+    CONSTRAINT fk_hdkh_hoat_dong FOREIGN KEY (id_hoat_dong)
+        REFERENCES hoat_dong (id_hoat_dong) ON DELETE CASCADE ON UPDATE CASCADE,
+    CONSTRAINT fk_hdkh_khoa_hoc FOREIGN KEY (id_khoa_hoc)
+        REFERENCES khoa_hoc (id_khoa_hoc) ON DELETE RESTRICT ON UPDATE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS yeu_cau_duyet_hoat_dong (
+    id_yeu_cau_duyet INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    id_hoat_dong INT UNSIGNED NOT NULL,
+    id_nguoi_gui INT UNSIGNED NOT NULL,
+    id_nguoi_duyet INT UNSIGNED NOT NULL,
+    lan_gui INT UNSIGNED NOT NULL,
+    trang_thai VARCHAR(30) NOT NULL DEFAULT 'pending',
+    ly_do_tu_choi TEXT NULL,
+    thoi_gian_gui DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    thoi_gian_xu_ly DATETIME NULL,
+    anh_chup_ho_so JSON NOT NULL,
+    ma_gui VARCHAR(36) NULL,
+    PRIMARY KEY (id_yeu_cau_duyet),
+    UNIQUE KEY uq_ycduyet_hoat_dong_lan (id_hoat_dong, lan_gui),
+    UNIQUE KEY uq_ycduyet_nguoi_gui_ma (id_nguoi_gui, ma_gui),
+    KEY idx_ycduyet_nguoi_gui (id_nguoi_gui),
+    KEY idx_ycduyet_nguoi_duyet_trang_thai (id_nguoi_duyet, trang_thai),
+    CONSTRAINT fk_ycduyet_hoat_dong FOREIGN KEY (id_hoat_dong)
+        REFERENCES hoat_dong (id_hoat_dong) ON DELETE RESTRICT ON UPDATE CASCADE,
+    CONSTRAINT fk_ycduyet_nguoi_gui FOREIGN KEY (id_nguoi_gui)
+        REFERENCES nguoi_dung (id_nguoi_dung) ON DELETE RESTRICT ON UPDATE CASCADE,
+    CONSTRAINT fk_ycduyet_nguoi_duyet FOREIGN KEY (id_nguoi_duyet)
+        REFERENCES nguoi_dung (id_nguoi_dung) ON DELETE RESTRICT ON UPDATE CASCADE
+) ENGINE=InnoDB;
+
 CREATE TABLE IF NOT EXISTS thong_bao (
     id_thong_bao INT UNSIGNED NOT NULL AUTO_INCREMENT,
     id_hoat_dong INT UNSIGNED NULL,
@@ -311,7 +379,11 @@ CREATE TABLE IF NOT EXISTS thong_bao (
     KEY idx_thong_bao_hoat_dong (id_hoat_dong),
     CONSTRAINT fk_thong_bao_hoat_dong
         FOREIGN KEY (id_hoat_dong) REFERENCES hoat_dong (id_hoat_dong)
-        ON UPDATE CASCADE ON DELETE SET NULL
+        ON UPDATE CASCADE ON DELETE SET NULL,
+    id_yeu_cau_duyet INT UNSIGNED NULL,
+    UNIQUE KEY uq_thong_bao_yeu_cau_loai (id_yeu_cau_duyet, loai_thong_bao),
+    CONSTRAINT fk_thong_bao_yeu_cau_duyet FOREIGN KEY (id_yeu_cau_duyet)
+        REFERENCES yeu_cau_duyet_hoat_dong (id_yeu_cau_duyet) ON DELETE SET NULL ON UPDATE CASCADE
 ) ENGINE=InnoDB;
 
 CREATE TABLE IF NOT EXISTS nguoi_nhan_thong_bao (

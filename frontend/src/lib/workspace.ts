@@ -1,28 +1,37 @@
 export type SystemActivity = {
   imageUrl?: string | null;
   locationNote?: string | null;
+  reviewStatus?: string | null;
+  reviewedInternal?: boolean;
   id: number; name: string; status: string; ownerId?: number; description: string | null; startAt: string | null; endAt: string | null;
   location: string | null; requiresCheckout: boolean; capacity: number | null; registrations: number; points: number;
   registrationStatus: string | null; awardedPoints: number;
-  sessions: { type: string; status: string; startAt: string; endAt: string }[];
+  attendanceLocation?: { latitude: number; longitude: number };
+  sessions: { id: number; type: string; status: string; startAt: string; endAt: string; radius?: number | null; revision?: string; attended?: boolean }[];
   tasks: { id: number; name: string; status: string; startAt: string | null; endAt: string | null }[];
   assignments?: { id: number; name: string; type: string | null; assignee: string; status?: string }[];
 };
 
 export type WorkspaceData = {
   serverTime: string;
-  user: { id: number; name: string; username: string; email: string; phone: string | null; faculty: string; role: 'user' | 'staff' | 'admin'; type: string | null };
+  lateRegistrationTesting?: boolean;
+  user: { id: number; name: string; username: string; email: string; phone: string | null; faculty: string; facultyId: string | null; departmentId: string | null; role: 'user' | 'sinh_vien' | 'staff' | 'admin' | 'can_bo_chuc_nang' | 'can_bo_khoa'; type: string | null };
   accounts: { id_nguoi_dung: number; ten_dang_nhap: string; ho_ten: string; email: string; trang_thai: string; vai_tro: { ten_vai_tro: string } }[];
   activities: SystemActivity[];
-  notifications: { id: number; title: string; content: string; createdAt: string; read: boolean }[];
+  notifications: { id: number; reviewId: number | null; title: string; content: string; createdAt: string; read: boolean }[];
   evidence: { id: number; name: string; organization: string | null; date: string | null; status: string; reason: string | null; points: number }[];
 };
 
+export const isStudentRole = (role: WorkspaceData['user']['role']) => role === 'user' || role === 'sinh_vien';
+export const isReviewOfficer = (user: WorkspaceData['user']) =>
+  (user.role === 'can_bo_khoa' && !!user.facultyId && (user.type === 'truong_khoa' || user.type === 'pho_khoa')) ||
+  (user.role === 'can_bo_chuc_nang' && !!user.departmentId && (user.type === 'truong_phong_ctsv' || user.type === 'pho_phong_ctsv'));
+
 export const workspaceViews = {
-  accounts: 'Quản lý tài khoản',
+  accounts: 'Danh mục',
   activities: 'Hoạt động',
   registrations: 'Kết quả tham gia',
-  published: 'Danh sách hoạt động',
+  published: 'Lịch sử hoạt động',
   evidenceReview: 'Minh chứng',
   attendance: 'Điểm danh',
   statistics: 'Thống kê của tôi',
@@ -32,6 +41,45 @@ export const workspaceViews = {
 } as const;
 
 export type WorkspaceView = keyof typeof workspaceViews;
+
+export function canRegisterLate(activity: SystemActivity, now: number, testing?: boolean) {
+  return !!testing && ['published', 'pending', 'progress'].includes(activity.status) && now < Date.parse(activity.endAt ?? '');
+}
+
+export function canRegisterByDeadline(activity: SystemActivity, now: number) {
+  const day = 86400000;
+  const offset = 7 * 3600000;
+  const start = Date.parse(activity.startAt ?? '');
+  return activity.status === 'published' && now < (Math.floor((start + offset) / day) - 1) * day - offset;
+}
+
+export function canRegisterForActivity(activity: SystemActivity, now: number, lateRegistration = false) {
+  return !activity.registrationStatus && !activity.tasks.length &&
+    (activity.capacity === null || activity.registrations < activity.capacity) &&
+    (lateRegistration || canRegisterByDeadline(activity, now));
+}
+
+export function userActivityGroup(activity: SystemActivity, now: number, lateRegistration = false) {
+  if (activity.registrationStatus === 'registered') {
+    if (hasOpenAttendanceSession(activity, now)) return 'attendance';
+    if (activity.status === 'pending' || canRegisterByDeadline(activity, now) ||
+      (activity.status === 'published' && lateRegistration)) return 'registration';
+  }
+  if (activity.status !== 'pending' && canRegisterForActivity(activity, now, lateRegistration)) return 'registration';
+  if (activity.reviewedInternal && ['published', 'pending', 'progress'].includes(activity.status)) return 'registration';
+  return null;
+}
+
+export function isStaffAttendanceActivity(activity: SystemActivity) {
+  return activity.status === 'progress' || activity.status === 'pending_issues';
+}
+
+export function hasOpenAttendanceSession(activity: SystemActivity, now: number) {
+  return ['published', 'pending', 'progress', 'pending_completed'].includes(activity.status) &&
+    activity.sessions.some((session) => session.status === 'open' &&
+    (activity.status !== 'pending_completed' || session.type === 'check_out') &&
+    Date.parse(session.startAt) <= now && now < Date.parse(session.endAt));
+}
 
 const activityStatuses: Record<string, string> = {
   draft: 'Khởi tạo', published: 'Mở tiếp nhận đăng ký', pending: 'Ngừng tiếp nhận đăng ký',

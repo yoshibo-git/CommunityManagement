@@ -6,7 +6,7 @@ import { Icon } from './icon';
 import { searchPlaces, type GeocodedPlace } from '@/lib/geocoding';
 
 type Point = { lat: number; lng: number };
-type Props = { latitude: number | null; longitude: number | null; disabled: boolean; searchQuery: string; onSelect: (label: string) => void; onChange: (point: Point | null) => void };
+type Props = { latitude: number | null; longitude: number | null; disabled: boolean; searchQuery: string; onSelect: (place: GeocodedPlace) => void; onChange: (point: Point | null) => void };
 const tileUrl = process.env.NEXT_PUBLIC_MAP_TILE_URL?.trim() || 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
 const attribution = process.env.NEXT_PUBLIC_MAP_TILE_ATTRIBUTION?.trim() || '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
 const validPoint = (lat: unknown, lng: unknown): boolean => typeof lat === 'number' && typeof lng === 'number' && Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
@@ -34,14 +34,20 @@ export function LocationPicker(props: Props) {
     {query.length > 200 && <p role="alert">Địa chỉ tìm kiếm tối đa 200 ký tự. Bạn có thể chọn trực tiếp trên bản đồ.</p>}
     {searching && result?.error && <p role="alert">{result.error}</p>}
     {searching && result && !result.error && !result.places.length && <p role="status">Không tìm thấy địa điểm. Thêm quận, tỉnh/thành hoặc chọn trực tiếp trên bản đồ.</p>}
-    {searching && !!result?.places.length && <><p className="field-hint">Địa điểm gợi ý: {result.selected?.label}. Nhấn Ghim vị trí để xác nhận tọa độ.</p><ul className="location-results" aria-label="Địa điểm tìm thấy">{result.places.map((place) => <li key={`${place.lat}:${place.lng}:${place.label}`}><button type="button" aria-pressed={result.selected === place} onClick={() => { setLookup({ ...result, selected: place }); props.onSelect(place.label); }}>{place.label}</button></li>)}</ul></>}
+    {searching && !!result?.places.length && <><p className="field-hint">Chọn một địa điểm để ghim ngay, hoặc nhấn Ghim vị trí để dùng điểm giữa bản đồ.</p><ul className="location-results" aria-label="Địa điểm tìm thấy">{result.places.map((place) => <li key={`${place.lat}:${place.lng}:${place.label}`}><button type="button" aria-pressed={selected && props.latitude === place.lat && props.longitude === place.lng} onClick={() => { setLookup({ ...result, selected: place }); props.onSelect(place); }}>{place.label}</button></li>)}</ul></>}
     {searching && <p className="field-hint">Tìm địa điểm: <a href="https://photon.komoot.io/" target="_blank" rel="noreferrer">Photon</a> · OpenStreetMap</p>}
     {!open && !selected && !searching && <button type="button" className="button button-outline" disabled={props.disabled} onClick={() => setOpen(true)}><Icon name="location" />Chọn vị trí trên bản đồ</button>}
     {(open || selected || searching) && <MapCanvas {...props} target={searching ? result?.selected : undefined} />}
   </section>;
 }
 
-function MapCanvas({ latitude, longitude, disabled, onChange, target }: Props & { target?: GeocodedPlace }) {
+export function PinnedLocationMap({ latitude, longitude }: { latitude: number; longitude: number }) {
+  return validPoint(latitude, longitude) ? <MapCanvas latitude={latitude} longitude={longitude} disabled preview /> : null;
+}
+
+function MapCanvas({ latitude, longitude, disabled, onChange, target, preview = false }: Pick<Props, 'latitude' | 'longitude' | 'disabled'> & {
+  onChange?: Props['onChange']; target?: GeocodedPlace; preview?: boolean;
+}) {
   const container = useRef<HTMLDivElement>(null);
   const map = useRef<LeafletMap | null>(null);
   const marker = useRef<Marker | null>(null);
@@ -119,19 +125,21 @@ function MapCanvas({ latitude, longitude, disabled, onChange, target }: Props & 
     }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 });
   }
   return <div className="map-picker">
-    <div className="map-preview"><div ref={container} className="leaflet-map-canvas" role="region" aria-label="Bản đồ chọn vị trí hoạt động" />{ready && !disabled && <span className="map-center-target" aria-hidden="true" />}</div>
+    <div className="map-preview"><div ref={container} className="leaflet-map-canvas" role="region" aria-label={preview ? 'Vị trí tổ chức hoạt động' : 'Bản đồ chọn vị trí hoạt động'} />{ready && !disabled && <span className="map-center-target" aria-hidden="true" />}</div>
     {!ready && !error && <p role="status">Đang tải bản đồ…</p>}
     {error && <p role="alert">{error}</p>}{message && <p role="status">{message}</p>}
-    <p className="field-hint">{disabled ? 'Vị trí hoạt động chỉ được xem.' : 'Di chuyển bản đồ hoặc nhấn vào một điểm, rồi ghim để xác nhận vị trí.'}</p>
-    <div className="activity-card-actions">
-      <button type="button" className="button button-primary" disabled={disabled || !ready || locating} onClick={() => {
-        const point = map.current?.getCenter().wrap();
-        if (!point || !validPoint(point.lat, point.lng)) { setError('Vị trí không hợp lệ.'); return; }
-        onChange({ lat: point.lat, lng: point.lng }); setError(''); setMessage('Đã ghim vị trí. Chọn Nháp để lưu thay đổi.');
-      }}><Icon name="location" />Ghim vị trí</button>
-      <button type="button" className="button button-outline" disabled={disabled || !ready || locating} onClick={locate}>{locating ? 'Đang định vị…' : 'Vị trí hiện tại'}</button>
-      {validPoint(latitude, longitude) && <button type="button" className="text-button" disabled={disabled} onClick={() => { onChange(null); setMessage('Đã bỏ ghim. Chọn Nháp để lưu thay đổi.'); }}>Bỏ ghim</button>}
+    {!preview && <p className="field-hint">{disabled ? 'Vị trí hoạt động chỉ được xem.' : 'Di chuyển bản đồ hoặc nhấn vào một điểm, rồi ghim để xác nhận vị trí.'}</p>}
+    {(!preview || error) && <div className="activity-card-actions">
+      {!preview && <>
+        <button type="button" className="button button-primary" disabled={disabled || !ready || locating} onClick={() => {
+          const point = map.current?.getCenter().wrap();
+          if (!point || !validPoint(point.lat, point.lng)) { setError('Vị trí không hợp lệ.'); return; }
+          onChange?.({ lat: point.lat, lng: point.lng }); setError(''); setMessage('');
+        }}><Icon name="location" />Ghim vị trí</button>
+        <button type="button" className="button button-outline" disabled={disabled || !ready || locating} onClick={locate}>{locating ? 'Đang định vị…' : 'Vị trí hiện tại'}</button>
+        {validPoint(latitude, longitude) && <button type="button" className="text-button" disabled={disabled} onClick={() => { onChange?.(null); setMessage('Đã bỏ ghim.'); }}>Bỏ ghim</button>}
+      </>}
       {!ready && error && <button type="button" className="button button-outline" onClick={() => { setError(''); setAttempt((value) => value + 1); }}>Thử lại</button>}
-    </div>
+    </div>}
   </div>;
 }

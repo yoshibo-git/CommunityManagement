@@ -9,7 +9,7 @@ export default function HomePage() {
     </div></section>
 
     <div id="bang-tin" className="container home-content anchor-section">
-      <section id="tin-tuc" className="news-section anchor-section" aria-labelledby="news-title"><div className="section-heading"><div><span className="eyebrow">Nhịp sống cộng đồng</span><h2 id="news-title">Tin tức</h2></div><Icon name="news" /></div><NewsFeed /></section>
+      <section id="tin-tuc" className="news-section anchor-section" aria-labelledby="news-title"><div className="section-heading"><div><span className="eyebrow">Nhịp sống cộng đồng</span><h2 id="news-title">Tin tức</h2></div></div><NewsFeed /></section>
       <section id="hoat-dong" className="activities-section anchor-section" aria-labelledby="activities-title"><div className="section-heading"><div><span className="eyebrow">Cơ hội để sẻ chia</span><h2 id="activities-title">Hoạt động cộng đồng</h2></div></div><PublicActivities /></section>
     </div>
   </>;

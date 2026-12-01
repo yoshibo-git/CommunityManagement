@@ -1,17 +1,24 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import Link from 'next/link';
 import { ActivityBackLink } from './activity-back-link';
+import { AttendanceConfiguration } from './attendance-configuration';
 import { SelectField } from './select-field';
 import { ActivityImageDialog } from './activity-media';
 import { LocationPicker } from './location-picker';
 import { useToast } from './toast';
 import { assignmentKey, readAssignments, type Assignment } from '@/lib/activity-draft';
+import type { SystemActivity } from '@/lib/workspace';
 
-type Draft = { id?: number; status: string; editable: boolean; revision?: string; imageUrl?: string | null; imageName?: string | null; planUrl?: string | null; planName?: string | null; locationNote?: string | null; name: string; description: string | null; startAt: string | null; endAt: string | null; location: string | null; latitude: number | null; longitude: number | null; capacity: number | null; points: number; requiresCheckout: boolean };
+type Draft = { id?: number; status: string; editable: boolean; external?: boolean; revision?: string; imageUrl?: string | null; imageName?: string | null; planUrl?: string | null; planName?: string | null; locationNote?: string | null; name: string; description: string | null; startAt: string | null; endAt: string | null; location: string | null; latitude: number | null; longitude: number | null; capacity: number | null; points: number; requiresCheckout: boolean; scope?: string | null; facultyId?: string | null; cohortIds?: number[]; reviewStatus?: string | null; reviewId?: number | null; letterName?: string | null };
+type ScopeOptions = { faculties: { id_khoa: string; ten_khoa: string }[]; cohorts: { id_khoa_hoc: number; ten_khoa_hoc: string }[] };
 const empty: Draft = { status: 'draft', editable: true, name: '', description: '', startAt: null, endAt: null, location: '', latitude: null, longitude: null, capacity: null, points: 0, requiresCheckout: false };
 const localTime = (value: string | null) => value ? new Date(Date.parse(value) + 7 * 3600000).toISOString().slice(0, 16) : '';
+const attendanceTypes = [['check_in', 'Check-in'], ['check_out', 'Check-out']] as const;
+const emptySession = { start: '', end: '', radius: '100' };
+type AttendanceType = (typeof attendanceTypes)[number][0];
 const utcTime = (value: string) => value ? new Date(`${value}+07:00`).toISOString() : null;
 
 async function readDraft(id: number | null, signal?: AbortSignal): Promise<Draft> {
@@ -20,11 +27,15 @@ async function readDraft(id: number | null, signal?: AbortSignal): Promise<Draft
   if (!response.ok) throw new Error('Không thể tải hoạt động hoặc bạn không có quyền truy cập.');
   return response.json();
 }
-export function ActivityEditor({ actorId, id }: { actorId: number; id: number | null }) {
+export function ActivityEditor({ actorId, id, confirmPublish = false, openConfiguration = false, savedActivity, serverTime }: {
+  actorId: number; id: number | null; confirmPublish?: boolean; openConfiguration?: boolean; savedActivity?: SystemActivity; serverTime: string;
+}) {
   const router = useRouter();
+  const formId = useId();
   const toast = useToast();
   const [draft, setDraft] = useState<Draft | null>(null);
-  const [tab, setTab] = useState('information');
+  const [tab, setTab] = useState(openConfiguration ? 'configuration' : 'information');
+  const [attendanceFields, setAttendanceFields] = useState({ check_in: emptySession, check_out: emptySession });
   const [assignments, setAssignments] = useState<Assignment[]>([]);
   const [accounts, setAccounts] = useState<{ id_nguoi_dung: number; ten_dang_nhap: string; ho_ten: string }[]>([]);
   const [leaders, setLeaders] = useState<typeof accounts>([]);
@@ -34,17 +45,20 @@ export function ActivityEditor({ actorId, id }: { actorId: number; id: number | 
   const [locationSearch, setLocationSearch] = useState('');
   const [error, setError] = useState('');
   const [lookupError, setLookupError] = useState('');
-  const [message, setMessage] = useState('');
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [pointsInput, setPointsInput] = useState('0');
   const leaveDialog = useRef<HTMLDialogElement>(null);
   const leaveTarget = useRef<URL | null>(null);
   const leaveConfirmed = useRef(false);
+  const submissionId = useRef<string | null>(null);
   const [assignmentDirty, setAssignmentDirty] = useState(false);
   const [image, setImage] = useState<{ file: File; url: string } | null>(null);
   const [removeImage, setRemoveImage] = useState(false);
-  const [plan, setPlan] = useState<File | null>(null);
+  const [plan, setPlan] = useState<{ file: File; url: string } | null>(null);
+  const [letter, setLetter] = useState<File>();
+  const [removeLetter, setRemoveLetter] = useState(false);
+  const [scopeOptions, setScopeOptions] = useState<ScopeOptions>();
   const [removePlan, setRemovePlan] = useState(false);
   const [removeFile, setRemoveFile] = useState<'image' | 'plan'>();
   const removeDialog = useRef<HTMLDialogElement>(null);
@@ -53,10 +67,23 @@ export function ActivityEditor({ actorId, id }: { actorId: number; id: number | 
   const imageInput = useRef<HTMLInputElement>(null);
   const imageDialog = useRef<HTMLDialogElement>(null);
   useEffect(() => () => { if (image) URL.revokeObjectURL(image.url); }, [image]);
+  useEffect(() => () => { if (plan) URL.revokeObjectURL(plan.url); }, [plan]);
   const [storageConflict, setStorageConflict] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const ready = draft !== null;
+  const editable = draft?.editable === true;
   useEffect(() => { if (ready) heading.current?.focus({ preventScroll: true }); }, [ready, id]);
+  useEffect(() => {
+    if (confirmPublish && editable && (draft?.external || draft?.reviewStatus === 'approved') && !storageConflict) publishDialog.current?.showModal();
+  }, [confirmPublish, draft?.external, draft?.reviewStatus, editable, storageConflict]);
+  useEffect(() => {
+    const controller = new AbortController();
+    void fetch('/api/backend/activities/scope-options', { signal: controller.signal, cache: 'no-store' }).then(async (response) => {
+      if (!response.ok) throw new Error();
+      setScopeOptions(await response.json() as ScopeOptions);
+    }).catch(() => { if (!controller.signal.aborted) setError('Không thể tải danh mục khoa và khóa học.'); });
+    return () => controller.abort();
+  }, []);
   useEffect(() => {
     const controller = new AbortController();
     void readDraft(id, controller.signal).then((data) => {
@@ -95,7 +122,7 @@ export function ActivityEditor({ actorId, id }: { actorId: number; id: number | 
     return () => window.removeEventListener('storage', changed);
   }, [actorId, draft?.id, id]);
   useEffect(() => {
-    if (!dirty && !assignmentDirty && !image && !plan && !removeImage && !removePlan) return;
+    if (!dirty && !assignmentDirty && !image && !plan && !letter && !removeImage && !removePlan && !removeLetter) return;
     function unload(event: BeforeUnloadEvent) { if (!leaveConfirmed.current) event.preventDefault(); }
     function navigate(event: MouseEvent) {
       const link = event.target instanceof Element ? event.target.closest('a[href]') : null;
@@ -110,7 +137,7 @@ export function ActivityEditor({ actorId, id }: { actorId: number; id: number | 
     }
     window.addEventListener('beforeunload', unload); document.addEventListener('click', navigate, true);
     return () => { window.removeEventListener('beforeunload', unload); document.removeEventListener('click', navigate, true); };
-  }, [dirty, assignmentDirty, image, plan, removeImage, removePlan]);
+  }, [dirty, assignmentDirty, image, plan, letter, removeImage, removePlan, removeLetter]);
 
   function clearImageSelection() {
     setImage(null);
@@ -122,11 +149,52 @@ export function ActivityEditor({ actorId, id }: { actorId: number; id: number | 
     localStorage.setItem(assignmentKey(actorId, activityId), JSON.stringify({ v: 1, assignments }));
     setAssignmentDirty(false);
   }
-  function change(field: keyof Draft, value: Draft[keyof Draft]) { setDraft((current) => current ? { ...current, [field]: value } : current); setDirty(true); setMessage(''); }
+  function change(field: keyof Draft, value: Draft[keyof Draft]) { setDraft((current) => current ? { ...current, [field]: value } : current); setDirty(true); }
   function changeAssignment(index: number, field: keyof Assignment, value: string) { setAssignments((current) => current.map((row, i) => i === index ? { ...row, [field]: value } : row)); setAssignmentDirty(true); }
+
+  function changeAttendance(type: AttendanceType, field: keyof typeof emptySession, value: string) {
+    setAttendanceFields((current) => ({ ...current, [type]: { ...current[type], [field]: value } }));
+    setDirty(true);
+  }
+
+  function readAttendanceSessions() {
+    const sessions = [];
+    for (const [type, label] of attendanceTypes) {
+      const { start, end, radius: radiusInput } = attendanceFields[type];
+      if (!start && !end) continue;
+      const radius = Number(radiusInput);
+      const startAt = Date.parse(`${start}+07:00`);
+      const endAt = Date.parse(`${end}+07:00`);
+      if (!Number.isFinite(startAt) || !Number.isFinite(endAt) || !Number.isInteger(radius) || radius < 30 || radius > 1000) {
+        setTab('configuration');
+        toast('error', `Nhập đủ giờ bắt đầu, giờ kết thúc và bán kính từ 30 đến 1.000 m cho phiên ${label}.`);
+        return null;
+      }
+      if (endAt - startAt < 5 * 60 * 1000) {
+        setTab('configuration');
+        toast('error', `Phiên ${label} phải kéo dài ít nhất 5 phút.`);
+        return null;
+      }
+      sessions.push({ type, startAt: new Date(startAt).toISOString(), endAt: new Date(endAt).toISOString(), radius });
+    }
+    const [first, second] = sessions;
+    if (second && first.startAt < second.endAt && second.startAt < first.endAt) {
+      setTab('configuration');
+      toast('error', 'Khung giờ Check-in và Check-out không được trùng nhau.');
+      return null;
+    }
+    return sessions;
+  }
 
   async function save(publish = false) {
     if (!draft || !draft.editable || saving || storageConflict) return;
+    const submitReview = !publish && !draft.external;
+    if (submitReview && (!draft.scope || (draft.scope === 'khoa' && !draft.facultyId) || (draft.scope === 'khoa_hoc' && !draft.cohortIds?.length))) {
+      setTab('information'); setError('Chọn phạm vi và đối tượng tham gia.'); return;
+    }
+    if (submitReview && !plan && (removePlan || !draft.planName)) {
+      setTab('information'); setError('Đính kèm kế hoạch hoạt động để gửi xét duyệt.'); return;
+    }
     if (assignments.filter(({ type }) => type === 'leader').length > 1) {
       setError('Mỗi hoạt động chỉ có thể có một nhiệm vụ Trưởng BTC.');
       return;
@@ -144,20 +212,27 @@ export function ActivityEditor({ actorId, id }: { actorId: number; id: number | 
       toast('error', 'Điểm hoạt động phải là số nguyên không âm hợp lệ.');
       return;
     }
-    setSaving(true); setError(''); setMessage('');
+    const attendanceSessions = draft.id ? [] : readAttendanceSessions();
+    if (!attendanceSessions) return;
+    setSaving(true); setError('');
     try {
       const { name, description, startAt, endAt, location, locationNote, latitude, longitude, capacity, requiresCheckout } = draft;
-      const payload = JSON.stringify({ name, description: description?.trim() || null, startAt, endAt, location, locationNote, latitude, longitude, capacity, points, requiresCheckout,
+      const payload = JSON.stringify({ name, description: description?.trim() || null, startAt, endAt, location, locationNote: locationNote?.trim() || null, latitude, longitude, capacity, points, requiresCheckout,
         assignments: assignments.map((row) => ({ name: row.name, userId: Number(row.userId), type: row.type, description: row.description })),
-        ...(removeImage && { removeImage }), ...(removePlan && { removePlan }), ...(publish && { publish }), ...(draft.id ? { revision: draft.revision } : {}) });
+        ...(attendanceSessions.length > 0 && { attendanceSessions }),
+        ...(removeImage && { removeImage }), ...(removePlan && { removePlan }), ...(removeLetter && { removeLetter }),
+        ...(!draft.external && { scope: draft.scope, facultyId: draft.facultyId, cohortIds: draft.cohortIds }),
+        ...(publish && { publish }), ...(submitReview && { submitReview, submissionId: submissionId.current ??= crypto.randomUUID() }),
+        ...(draft.id ? { revision: draft.revision } : {}) });
       const form = new FormData();
-      if (image || plan) {
+      if (image || plan || letter) {
         form.set('draft', payload);
         if (image) form.set('image', image.file);
-        if (plan) form.set('plan', plan);
+        if (plan) form.set('plan', plan.file);
+        if (letter) form.set('letter', letter);
       }
       const response = await fetch(`/api/backend/activities${draft.id ? `/${draft.id}` : ''}`, {
-        method: draft.id ? 'PATCH' : 'POST', ...(image || plan ? {} : { headers: { 'Content-Type': 'application/json' } }), body: image || plan ? form : payload,
+        method: draft.id ? 'PATCH' : 'POST', ...(image || plan || letter ? {} : { headers: { 'Content-Type': 'application/json' } }), body: image || plan || letter ? form : payload,
       });
       if (!response.ok) {
         const body = await response.json() as { message?: string };
@@ -165,23 +240,28 @@ export function ActivityEditor({ actorId, id }: { actorId: number; id: number | 
         toast('error', message);
         return;
       }
-      const result = await response.json() as { id: number };
+      const result = await response.json() as { id: number; reviewId?: number };
+      submissionId.current = null;
       if (publish) {
         try { localStorage.removeItem(assignmentKey(actorId, draft.id)); } catch { /* Publishing is already committed. */ }
         toast('success', 'Đã công bố hoạt động.');
-        router.replace(`/system?view=published&activity=${result.id}`);
+        router.replace('/system?view=activities&group=upcoming');
         router.refresh();
         return;
       }
-      toast('success', image || plan ? 'Đã lưu bản nháp và tải tệp lên.' : 'Đã lưu hoạt động nháp.');
-      const saved = await readDraft(result.id);
-      setDraft(saved); setPointsInput(String(saved.points)); setDirty(false); clearImageSelection();
-      setRemoveImage(false); setRemovePlan(false); setPlan(null);
-      if (planInput.current) planInput.current.value = '';
+      toast('success', submitReview ? 'Đã gửi hồ sơ xét duyệt.' : 'Đã lưu hoạt động.');
       try {
         storeAssignments(result.id);
-        if (!draft.id) { localStorage.removeItem(assignmentKey(actorId)); router.replace(`/system?view=activities&editor=${result.id}`); }
-      } catch { toast('warning', 'Hoạt động đã được lưu. Hãy giữ trang này và chọn Nháp để thử lưu lại phân công.'); }
+        if (!draft.id) localStorage.removeItem(assignmentKey(actorId));
+      } catch { toast('warning', 'Không thể lưu phân công tạm trong trình duyệt.'); }
+      if (submitReview) router.replace(`/system?review=${result.reviewId}`);
+      else {
+        const saved = await readDraft(result.id);
+        setDraft(saved); setPointsInput(String(saved.points)); setDirty(false); clearImageSelection();
+        setRemoveImage(false); setRemovePlan(false); setPlan(null);
+        if (planInput.current) planInput.current.value = '';
+        router.refresh();
+      }
     } catch { toast('error', 'Không thể tải phản hồi từ dịch vụ. Vui lòng kiểm tra trạng thái hoạt động trước khi lưu lại.'); }
     finally { setSaving(false); }
   }
@@ -189,6 +269,9 @@ export function ActivityEditor({ actorId, id }: { actorId: number; id: number | 
   const disabled = !draft.editable || saving || storageConflict;
   const previewImage = removeImage ? null : image?.url ?? draft.imageUrl;
   const imageName = previewImage ? image?.file.name ?? draft.imageName ?? 'Ảnh minh họa' : '';
+  const planName = plan?.file.name ?? (removePlan ? '' : draft.planName ?? '');
+  const planIsPdf = /\.pdf$/i.test(planName);
+  const previewPlan = removePlan ? null : plan?.url ?? (draft.planUrl && `${draft.planUrl}${planIsPdf ? '?preview=1' : ''}`);
   return <div className="container system-workspace activity-editor">
     <ActivityBackLink />
     <div className="workspace-heading"><h1 ref={heading} tabIndex={-1}>{id ? 'Chỉnh sửa hoạt động' : 'Tạo hoạt động'}</h1></div>
@@ -206,8 +289,18 @@ export function ActivityEditor({ actorId, id }: { actorId: number; id: number | 
         }}>Rời khỏi trang</button>
       </div>
     </dialog>
-    {!draft.editable && <p className="service-notice">Hoạt động đã công bố chỉ được xem trong giai đoạn này. Phân công đã công bố không được chỉnh sửa.</p>}
-    <div className="workspace-tabs" role="group" aria-label="Nội dung hoạt động">{[['information', 'Thông tin chung'], ['schedule', 'Lịch và địa điểm'], ['assignments', 'Phân công']].map(([value, label]) => <button type="button" className="button button-outline" key={value} aria-pressed={tab === value} onClick={() => setTab(value)}>{label}</button>)}</div>
+    {draft.reviewId && <Link href={`/system?review=${draft.reviewId}`}>Xem lần xét duyệt mới nhất</Link>}
+    {!draft.editable && <p className="service-notice">{draft.reviewStatus === 'pending' ? 'Hồ sơ đang chờ xét duyệt.' : 'Hoạt động đã công bố chỉ được xem.'}</p>}
+    <div className="staff-activity-detail-toolbar">
+      <div className="evidence-tabs" role="group" aria-label="Nội dung hoạt động">{[['information', 'Tổng quan'], ['schedule', 'Lịch và địa điểm'], ['assignments', 'Phân công'], ...(draft.editable ? [['configuration', 'Điểm danh']] : [])].map(([value, label]) => <button type="button" className="button button-outline" key={value} aria-pressed={tab === value} onClick={() => setTab(value)}>{label}</button>)}</div>
+      {(tab !== 'configuration' || !draft.id) && <div className="activity-card-actions staff-activity-detail-actions">
+        <button className="button button-primary" type="submit" form={formId} disabled={disabled}>{draft.external ? 'Lưu hoạt động' : saving ? 'Đang gửi…' : 'Gửi xét duyệt'}</button>
+        {(draft.external || draft.reviewStatus === 'approved') && <button className="button button-outline" type="button" disabled={disabled || (!draft.external && (dirty || image !== null || plan !== null || !!letter || removeImage || removePlan || removeLetter))} onClick={() => {
+          if (assignments.filter(({ type }) => type === 'leader').length !== 1) toast('error', 'Chọn đúng một Trưởng BTC trước khi công bố.');
+          else publishDialog.current?.showModal();
+        }}>Công bố</button>}
+      </div>}
+    </div>
     <dialog ref={removeDialog} className="surface face-guide" aria-labelledby="remove-activity-file-title">
       <h2 id="remove-activity-file-title">{removeFile === 'image' ? 'Gỡ ảnh minh họa?' : 'Gỡ tệp kế hoạch?'}</h2>
       <p>Tệp đã lưu sẽ được gỡ sau khi bạn lưu thay đổi.</p>
@@ -225,19 +318,55 @@ export function ActivityEditor({ actorId, id }: { actorId: number; id: number | 
       <p>Hoạt động sẽ mở đăng ký và người phụ trách sẽ nhận được thông báo phân công.</p>
       <div className="face-guide-actions">
         <button type="button" className="button button-outline" onClick={() => publishDialog.current?.close()}>Tiếp tục chỉnh sửa</button>
-        <button type="button" className="button button-primary" onClick={() => { publishDialog.current?.close(); void save(true); }}>Xác nhận công bố</button>
+        <button type="button" className="button button-primary" disabled={disabled} onClick={() => { publishDialog.current?.close(); void save(true); }}>Xác nhận công bố</button>
       </div>
     </dialog>
     <ActivityImageDialog src={previewImage} dialog={imageDialog} label="Xem trước ảnh trong biểu mẫu" />
-    <form noValidate onSubmit={(event) => { event.preventDefault(); void save(); }}>
-      <div className="activity-editor-heading">
-        <h2>{tab === 'schedule' ? 'Lịch và địa điểm' : tab === 'assignments' ? 'Phân công' : 'Thông tin chung'}</h2>
-      <div className="activity-card-actions activity-editor-buttons"><button className="button button-primary" type="submit" disabled={disabled}>{saving ? 'Đang lưu…' : 'Nháp'}</button><button className="button button-outline" type="button" disabled={disabled} onClick={() => {
-        if (assignments.filter(({ type }) => type === 'leader').length !== 1) toast('error', 'Chọn đúng một Trưởng BTC trước khi công bố.');
-        else publishDialog.current?.showModal();
-      }}>Công bố</button></div>
-      </div>
+    {tab === 'configuration' && draft.editable && draft.id && (savedActivity?.status === 'draft' && savedActivity.startAt
+      ? <AttendanceConfiguration activity={savedActivity} serverTime={serverTime} />
+      : <section className="surface workspace-empty">
+        <h2>Cấu hình phiên điểm danh</h2>
+        <p>Lưu bản nháp có lịch và vị trí đã ghim để cấu hình phiên.</p>
+        <button type="button" className="button button-primary" disabled={disabled} onClick={() => void save()}>{saving ? 'Đang lưu…' : 'Lưu bản nháp'}</button>
+      </section>)}
+    <form id={formId} hidden={tab === 'configuration' && !!draft.id} noValidate onSubmit={(event) => { event.preventDefault(); void save(); }}>
+      {tab === 'information' && !draft.external && <fieldset className="surface" disabled={disabled}>
+        <legend>Phạm vi và công văn</legend>
+        <div className="field"><label htmlFor="activity-scope">Phạm vi tham gia</label>
+          <select id="activity-scope" value={draft.scope ?? ''} onChange={(event) => { setDraft({ ...draft, scope: event.target.value, facultyId: null, cohortIds: [] }); setDirty(true); }}>
+            <option value="">Chọn phạm vi</option><option value="khoa">Khoa</option><option value="khoa_hoc">Khóa học</option><option value="toan_truong">Toàn trường</option>
+          </select></div>
+        {draft.scope === 'khoa' && <div className="field"><label htmlFor="activity-faculty">Khoa</label>
+          <select id="activity-faculty" value={draft.facultyId ?? ''} onChange={(event) => { setDraft({ ...draft, facultyId: event.target.value || null }); setDirty(true); }}>
+            <option value="">Chọn khoa</option>{scopeOptions?.faculties.map((faculty) => <option key={faculty.id_khoa} value={faculty.id_khoa}>{faculty.ten_khoa}</option>)}
+          </select></div>}
+        {draft.scope === 'khoa_hoc' && <fieldset><legend>Khóa học tham gia</legend>{scopeOptions?.cohorts.map((cohort) => <label key={cohort.id_khoa_hoc}>
+          <input type="checkbox" checked={draft.cohortIds?.includes(cohort.id_khoa_hoc) ?? false} onChange={(event) => {
+            const picked = draft.cohortIds ?? [];
+            setDraft({ ...draft, cohortIds: event.target.checked ? [...picked, cohort.id_khoa_hoc] : picked.filter((value) => value !== cohort.id_khoa_hoc) }); setDirty(true);
+          }} />{cohort.ten_khoa_hoc}
+        </label>)}</fieldset>}
+        <div className="field"><label htmlFor="activity-letter">Công văn (không bắt buộc)</label>
+          <input id="activity-letter" type="file" accept=".pdf,.xls,.xlsx" onChange={(event) => { setLetter(event.target.files?.[0]); setRemoveLetter(false); }} />
+          {draft.letterName && !removeLetter && <p>{draft.letterName} <button type="button" className="text-button" onClick={() => { setRemoveLetter(true); setLetter(undefined); }}>Gỡ công văn</button></p>}</div>
+      </fieldset>}
       <fieldset disabled={disabled} className="surface editor-fields">
+        <div className="activity-detail-section-heading">
+          <h2>{tab === 'configuration' ? 'Cấu hình phiên điểm danh' : tab === 'schedule' ? 'Lịch và địa điểm' : tab === 'assignments' ? 'Phân công' : 'Thông tin chung'}</h2>
+        </div>
+        {!draft.id && <div className="editor-grid" hidden={tab !== 'configuration'}>
+          {attendanceTypes.map(([type, label]) => <div key={type}><fieldset className="ongoing-activity-fields">
+            <legend>{label}</legend>
+            <label className="field">Bắt đầu<input type="datetime-local" value={attendanceFields[type].start} onChange={(event) => changeAttendance(type, 'start', event.target.value)} /></label>
+            <label className="field">Kết thúc<input type="datetime-local" value={attendanceFields[type].end} onChange={(event) => changeAttendance(type, 'end', event.target.value)} /></label>
+            <label className="field">Bán kính GPS (m)<input type="number" min="30" max="1000" value={attendanceFields[type].radius} onChange={(event) => changeAttendance(type, 'radius', event.target.value)} /></label>
+          </fieldset></div>)}
+          <div className="face-guide-actions full-width">
+            <button type="button" className="button button-primary" onClick={() => {
+              if (readAttendanceSessions()) toast('success', 'Đã lưu cấu hình trong biểu mẫu.');
+            }}>Lưu</button>
+          </div>
+        </div>}
         <div hidden={tab !== 'information'} className="editor-grid">
           <div className="field full-width"><label htmlFor="activity-name">Tên hoạt động</label><input id="activity-name" value={draft.name} required maxLength={255} onChange={(event) => change('name', event.target.value)} /></div>
           <div className="field full-width"><label htmlFor="activity-description">Mô tả</label><textarea id="activity-description" rows={4} value={draft.description ?? ''} maxLength={10000} onChange={(event) => change('description', event.target.value)} /></div>
@@ -261,10 +390,10 @@ export function ActivityEditor({ actorId, id }: { actorId: number; id: number | 
               <input aria-label="Tên tệp hình ảnh minh họa" readOnly value={imageName} placeholder="Chọn ảnh minh họa" title={imageName} />
               <button type="button" className="button button-outline" onClick={() => imageInput.current?.click()}>Tải lên</button>
               <button type="button" className="button button-outline" disabled={!previewImage} onClick={() => imageDialog.current?.showModal()}>Xem</button>
-              <button type="button" className="button button-outline activity-danger" disabled={!previewImage} onClick={() => {
+              <button type="button" className="button button-outline activity-danger" aria-label="Gỡ ảnh" disabled={!previewImage} onClick={() => {
                 if (image) clearImageSelection();
                 else { setRemoveFile('image'); removeDialog.current?.showModal(); }
-              }}>Gỡ ảnh</button>
+              }}>Gỡ</button>
             </div>
           </div>
           <div className="field full-width">
@@ -277,25 +406,34 @@ export function ActivityEditor({ actorId, id }: { actorId: number; id: number | 
                 toast('error', 'Chọn tệp PDF, XLS hoặc XLSX hợp lệ, tối đa 5 MB.');
                 return;
               }
-              setRemovePlan(false); setPlan(file);
+              setRemovePlan(false);
+              setPlan({ file, url: URL.createObjectURL(/\.pdf$/i.test(file.name) ? file.slice(0, file.size, 'application/pdf') : file) });
             }} />
             <div className="activity-plan-upload">
-              <input aria-label="Tên tệp kế hoạch" readOnly value={plan?.name ?? (removePlan ? '' : draft.planName ?? '')} placeholder="Chọn tệp kế hoạch" title={plan?.name ?? (removePlan ? '' : draft.planName ?? '')} />
+              <input aria-label="Tên tệp kế hoạch" readOnly value={planName} placeholder="Chọn tệp kế hoạch" title={planName} />
               <button type="button" className="button button-outline" onClick={() => planInput.current?.click()}>Tải lên</button>
-              <button type="button" className="button button-outline activity-danger" disabled={!plan && (!draft.planUrl || removePlan)} onClick={() => {
+              {previewPlan ? <a className="button button-outline" href={previewPlan} aria-label="Xem tệp kế hoạch"
+                target={planIsPdf ? '_blank' : undefined} rel={planIsPdf ? 'noopener noreferrer' : undefined}
+                download={planIsPdf ? undefined : planName}>Xem</a>
+                : <button type="button" className="button button-outline" aria-label="Xem tệp kế hoạch" disabled>Xem</button>}
+              <button type="button" className="button button-outline activity-danger" aria-label="Gỡ tệp" disabled={!previewPlan} onClick={() => {
                 if (plan) { setPlan(null); if (planInput.current) planInput.current.value = ''; }
                 else { setRemoveFile('plan'); removeDialog.current?.showModal(); }
-              }}>Gỡ tệp</button>
+              }}>Gỡ</button>
             </div>
-            {draft.planUrl && !removePlan && <a className="text-button" href={draft.planUrl} download>Tải tệp đã lưu</a>}
           </div>
         </div>
         <div hidden={tab !== 'schedule'} className="editor-grid">
           <div className="field"><label htmlFor="activity-start">Bắt đầu</label><input id="activity-start" type="datetime-local" value={localTime(draft.startAt)} onChange={(event) => change('startAt', utcTime(event.target.value))} /></div>
           <div className="field"><label htmlFor="activity-end">Kết thúc</label><input id="activity-end" type="datetime-local" value={localTime(draft.endAt)} onChange={(event) => change('endAt', utcTime(event.target.value))} /></div>
-          <div className="field full-width"><label htmlFor="activity-location">Địa điểm</label><input id="activity-location" maxLength={2000} value={draft.location ?? ''} onChange={(event) => { const location = event.target.value; setDraft((current) => current ? { ...current, location, latitude: null, longitude: null } : current); setLocationSearch(location); setDirty(true); setMessage('Địa điểm đã thay đổi. Ghim lại vị trí trước khi lưu tọa độ.'); }} /><p className="field-hint">Nhập địa chỉ kèm tỉnh/thành để bản đồ tự tìm vị trí.</p></div>
+          <div className="field full-width"><label htmlFor="activity-location">Địa điểm</label><input id="activity-location" maxLength={2000} value={draft.location ?? ''} onChange={(event) => { const location = event.target.value; setDraft((current) => current ? { ...current, location, latitude: null, longitude: null } : current); setLocationSearch(location); setDirty(true); }} /><p className="field-hint">Nhập địa chỉ kèm tỉnh/thành để bản đồ tự tìm vị trí.</p></div>
           <div className="field full-width"><label htmlFor="activity-location-note">Ghi chú địa điểm</label><textarea id="activity-location-note" rows={3} maxLength={4000} value={draft.locationNote ?? ''} placeholder="Ví dụ: cổng vào, tầng hoặc hướng dẫn tìm địa điểm" onChange={(event) => change('locationNote', event.target.value)} /></div>
-          {tab === 'schedule' && <LocationPicker latitude={draft.latitude} longitude={draft.longitude} searchQuery={locationSearch} disabled={disabled} onSelect={(location) => { setDraft((current) => current ? { ...current, location, latitude: null, longitude: null } : current); setDirty(true); setMessage('Địa điểm đã thay đổi. Ghim lại vị trí trước khi lưu tọa độ.'); }} onChange={(point) => { setDraft((current) => current ? { ...current, latitude: point?.lat ?? null, longitude: point?.lng ?? null } : current); setLocationSearch(''); setDirty(true); setMessage(''); }} />}
+          {tab === 'schedule' && <LocationPicker latitude={draft.latitude} longitude={draft.longitude} searchQuery={locationSearch} disabled={disabled}
+            onSelect={({ label, lat, lng }) => {
+              setDraft((current) => current ? { ...current, location: label, latitude: lat, longitude: lng } : current);
+              setDirty(true);
+            }}
+            onChange={(point) => { setDraft((current) => current ? { ...current, latitude: point?.lat ?? null, longitude: point?.lng ?? null } : current); setLocationSearch(''); setDirty(true); }} />}
         </div>
         <div hidden={tab !== 'assignments'} className="assignment-editor">
           <p className="field-hint">Phân công của bản nháp chỉ hiển thị trên thiết bị đã lưu.</p>
@@ -326,7 +464,7 @@ export function ActivityEditor({ actorId, id }: { actorId: number; id: number | 
           <div className="activity-card-actions"><button className="button button-outline" type="button" onClick={() => { setAssignments((current) => [...current, { key: crypto.randomUUID(), userId: '', name: '', description: '', type: 'member' }]); setAssignmentDirty(true); }}>Thêm nhiệm vụ</button></div>
         </div>
       </fieldset>
-      {error && <p className="form-error" role="alert">{error}</p>}{message && <p role="status">{message}</p>}
+      {error && <p className="form-error" role="alert">{error}</p>}
     </form>
   </div>;
 }

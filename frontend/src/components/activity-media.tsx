@@ -14,7 +14,7 @@ export function ActivityImageDialog({ src, dialog, label = 'Ảnh minh họa ho�
 export function ActivityMedia({ src, preview = false }: { src?: string | null; preview?: boolean }) {
   const [failed, setFailed] = useState<string>();
   const dialog = useRef<HTMLDialogElement>(null);
-  if (!src || src === failed) return preview ? null : <div className="activity-media" role="img" aria-label="Chưa có ảnh minh họa"><Icon name="calendar" /></div>;
+  if (!src || src === failed) return <div className="activity-media" role="img" aria-label="Chưa có ảnh minh họa"><Icon name="calendar" /></div>;
   return <div className="activity-media">
     {/* eslint-disable-next-line @next/next/no-img-element -- Draft images require the browser session and previews use blob URLs. */}
     <img src={src} alt="Ảnh minh họa hoạt động" loading="lazy" onError={() => setFailed(src)} />

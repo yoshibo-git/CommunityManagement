@@ -79,7 +79,7 @@ test('role seed is repeatable and concurrent-safe without changing existing role
   const afterRoles = await db.vai_tro.findMany({ orderBy: { id_vai_tro: 'asc' } });
   assert.deepEqual(afterRoles, firstRoles);
   for (const role of beforeRoles) assert.deepEqual(afterRoles.find((row) => row.id_vai_tro === role.id_vai_tro), role);
-  const expected = ['admin', 'staff', 'user'];
+  const expected = ['admin', 'can_bo_chuc_nang', 'can_bo_khoa', 'sinh_vien', 'staff', 'user'];
   assert.deepEqual(afterRoles.map((row) => row.ten_vai_tro).sort(), expected);
   assert.equal(await accountDigest(), usersBefore);
 });

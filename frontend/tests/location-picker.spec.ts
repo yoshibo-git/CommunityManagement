@@ -8,7 +8,7 @@ async function tileImages(page: Page) {
 }
 async function editor(page: Page, id = 'new') {
   await page.goto('/login');
-  await page.getByLabel('Mã sinh viên / Mã nhân sự').fill('canbo1');
+  await page.getByLabel('Mã số định danh').fill('canbo1');
   await page.getByLabel('Mật khẩu', { exact: true }).fill(process.env.TEST_ACCOUNT_PASSWORD!);
   await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
   await expect(page).toHaveURL('/');
@@ -22,7 +22,7 @@ test('Leaflet opens without a key, displays attribution and supports confirmed p
     Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { getCurrentPosition(_success: unknown, failure: (reason: { code: number }) => void) { failure({ code: 1 }); } } });
   });
   await editor(page);
-  await page.getByRole('button', { name: 'Thông tin chung', exact: true }).click();
+  await page.getByRole('button', { name: 'Tổng quan', exact: true }).click();
   await page.getByLabel('Tên hoạt động', { exact: true }).fill('Leaflet contract test');
   await page.getByRole('button', { name: 'Lịch và địa điểm', exact: true }).click();
   await expect(page.getByLabel('Vĩ độ', { exact: true })).toHaveCount(0);
@@ -71,7 +71,7 @@ test('Leaflet opens without a key, displays attribution and supports confirmed p
 test('zoom controls never prompt about unsaved changes; leaving the editor still requires confirmation', async ({ page }) => {
   await tileImages(page);
   await editor(page);
-  await page.getByRole('button', { name: 'Thông tin chung', exact: true }).click();
+  await page.getByRole('button', { name: 'Tổng quan', exact: true }).click();
   await page.getByLabel('Tên hoạt động', { exact: true }).fill('Unsaved activity');
   await page.getByRole('button', { name: 'Lịch và địa điểm', exact: true }).click();
   await page.getByRole('button', { name: 'Chọn vị trí trên bản đồ', exact: true }).click();

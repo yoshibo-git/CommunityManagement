@@ -1,15 +1,16 @@
 import { BadRequestException, Body, CallHandler, Controller, Delete, ExecutionContext, Get, Header, Injectable, NestInterceptor, Param, ParseIntPipe, Patch, Post, Query, Req, StreamableFile, UploadedFiles, UseGuards, UseInterceptors } from '@nestjs/common';
 import { FileFieldsInterceptor } from '@nestjs/platform-express';
 import type { IncomingMessage } from 'node:http';
-import { ArrayMaxSize, IsArray, IsBoolean, IsDateString, IsIn, IsInt, IsNumber, IsOptional, IsString, Matches, Max, MaxLength, Min, MinLength, ValidateIf, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsDateString, IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength, ValidateIf, ValidateNested } from 'class-validator';
 import { Transform, Type } from 'class-transformer';
 import { AuthRequest, SessionGuard } from '../auth/auth.controller';
 import { AuthService } from '../auth/auth.service';
 import { ActivitiesService } from './activities.service';
 import { activityImageLimit, type ActivityImageUpload } from './activity-image';
+import { SessionConfigurationDto } from '../attendance/attendance-configuration';
 
-const draftUpload = FileFieldsInterceptor([{ name: 'image', maxCount: 1 }, { name: 'plan', maxCount: 1 }], { limits: { fileSize: activityImageLimit, fieldSize: 65536, fields: 1, files: 2, parts: 4 } });
-type DraftFiles = { image?: ActivityImageUpload[]; plan?: ActivityImageUpload[] };
+const draftUpload = FileFieldsInterceptor([{ name: 'image', maxCount: 1 }, { name: 'plan', maxCount: 1 }, { name: 'letter', maxCount: 1 }], { limits: { fileSize: activityImageLimit, fieldSize: 65536, fields: 1, files: 3, parts: 5 } });
+type DraftFiles = { image?: ActivityImageUpload[]; plan?: ActivityImageUpload[]; letter?: ActivityImageUpload[] };
 const isMultipart = (request: IncomingMessage) => request.headers['content-type']?.startsWith('multipart/form-data');
 
 @Injectable()
@@ -38,6 +39,15 @@ class DraftAssignmentDto {
 }
 
 export class DraftDto {
+  @IsOptional() @IsBoolean() submitReview?: boolean;
+  @IsOptional() @IsUUID('4') submissionId?: string;
+  @IsOptional() @IsBoolean() removeLetter?: boolean;
+  @IsOptional() @IsIn(['khoa', 'khoa_hoc', 'toan_truong']) scope?: 'khoa' | 'khoa_hoc' | 'toan_truong';
+  @IsOptional() @IsString() @Matches(/\S/) @MaxLength(20) facultyId?: string;
+  @IsOptional() @IsArray() @ArrayMaxSize(100) @IsInt({ each: true }) @Min(1, { each: true }) @Max(4294967295, { each: true }) cohortIds?: number[];
+  @ValidateIf((_object, value: unknown) => value !== undefined)
+  @IsArray() @ArrayMaxSize(2) @ValidateNested({ each: true }) @Type(() => SessionConfigurationDto)
+  attendanceSessions?: SessionConfigurationDto[];
   @ValidateIf((_object, value: unknown) => value !== undefined) @IsBoolean() publish?: boolean;
   @ValidateIf((_object, value: unknown) => value !== undefined) @IsBoolean() removePlan?: boolean;
   @IsOptional() @IsString() @MaxLength(4000) locationNote?: string | null;
@@ -67,16 +77,38 @@ class AssigneeQuery {
   @IsOptional() @IsIn(['staff']) role?: 'staff';
 }
 class CancelActivityDto { @IsString() @Matches(/\S/) @MaxLength(1000) reason!: string; }
-class PublishedDetailsDto {
-  @IsString() @Matches(/\S/) @MaxLength(255) name!: string;
-  @IsOptional() @IsString() @MaxLength(10000) description?: string | null;
-  @IsOptional() @IsString() @MaxLength(4000) locationNote?: string | null;
-  @IsString() @Matches(/^[a-f0-9]{64}$/) revision!: string;
+class ReviewDecisionDto {
+  @IsIn(['approved', 'rejected']) decision!: 'approved' | 'rejected';
+  @IsOptional() @IsString() @MaxLength(1000) reason?: string;
 }
 
 @Controller('activities')
 export class ActivitiesController {
   constructor(private readonly activities: ActivitiesService, private readonly auth: AuthService) {}
+  @Get('scope-options') @UseGuards(SessionGuard) @Header('Cache-Control', 'no-store')
+  scopeOptions(@Req() request: AuthRequest) { return this.activities.scopeOptions(request.principal); }
+  @Get('reviews') @UseGuards(SessionGuard) @Header('Cache-Control', 'no-store')
+  reviews(@Req() request: AuthRequest) { return this.activities.reviews(request.principal); }
+  @Get('reviews/:reviewId') @UseGuards(SessionGuard) @Header('Cache-Control', 'no-store')
+  review(@Req() request: AuthRequest, @Param('reviewId', ParseIntPipe) id: number) {
+    return this.activities.review(request.principal, id);
+  }
+  @Post('reviews/:reviewId/decision') @UseGuards(SessionGuard)
+  decideReview(@Req() request: AuthRequest, @Param('reviewId', ParseIntPipe) id: number, @Body() body: ReviewDecisionDto) {
+    this.auth.assertOrigin(request);
+    return this.activities.decideReview(request.principal, id, body.decision, body.reason);
+  }
+  @Get('reviews/:reviewId/documents/:kind') @UseGuards(SessionGuard) @Header('Cache-Control', 'no-store') @Header('X-Content-Type-Options', 'nosniff')
+  async reviewDocument(@Req() request: AuthRequest, @Param('reviewId', ParseIntPipe) id: number, @Param('kind') kind: string, @Query('preview') preview?: string) {
+    if (kind !== 'plan' && kind !== 'letter') throw new BadRequestException();
+    const { data, extension, name } = await this.activities.reviewDocument(request.principal, id, kind);
+    const filename = encodeURIComponent(name ?? `${kind}${extension}`).replace(/['()*]/g, (character) => '%' + character.charCodeAt(0).toString(16));
+    const inline = extension === '.pdf' && preview === '1';
+    return new StreamableFile(data, {
+      type: inline ? 'application/pdf' : 'application/octet-stream',
+      disposition: `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${filename}`,
+    });
+  }
   @Get('assignees') @UseGuards(SessionGuard) @Header('Cache-Control', 'no-store')
   assignees(@Req() request: AuthRequest, @Query() query: AssigneeQuery) { return this.activities.assignees(request.principal, query.search, query.role); }
   @Get(':id/editor') @UseGuards(SessionGuard) @Header('Cache-Control', 'no-store')
@@ -87,33 +119,57 @@ export class ActivitiesController {
     return new StreamableFile(data, { type: mime });
   }
   @Get(':id/plan') @UseGuards(SessionGuard) @Header('Cache-Control', 'no-store') @Header('X-Content-Type-Options', 'nosniff')
-  async plan(@Req() request: AuthRequest, @Param('id', ParseIntPipe) id: number) {
+  async plan(@Req() request: AuthRequest, @Param('id', ParseIntPipe) id: number, @Query('preview') preview?: string) {
     const { data, extension, name } = await this.activities.plan(request.principal, id);
     const filename = encodeURIComponent(name ?? `ke-hoach-hoat-dong${extension}`).replace(/['()*]/g, (c) => '%' + c.charCodeAt(0).toString(16));
-    return new StreamableFile(data, { type: 'application/octet-stream', disposition: `attachment; filename="ke-hoach-hoat-dong${extension}"; filename*=UTF-8''${filename}` });
+    const inlinePdf = extension === '.pdf' && preview === '1';
+    return new StreamableFile(data, {
+      type: inlinePdf ? 'application/pdf' : 'application/octet-stream',
+      disposition: `${inlinePdf ? 'inline' : 'attachment'}; filename="ke-hoach-hoat-dong${extension}"; filename*=UTF-8''${filename}`,
+    });
   }
   @Post() @UseGuards(SessionGuard) @UseInterceptors(draftUpload, DraftPayload)
   create(@Req() request: AuthRequest, @Body() body: DraftDto, @UploadedFiles() files?: DraftFiles) {
-    return this.activities.save(request.principal, body, undefined, undefined, files?.image?.[0], files?.plan?.[0]);
+    return this.activities.save(request.principal, body, undefined, undefined, files?.image?.[0], files?.plan?.[0], files?.letter?.[0]);
   }
   @Patch(':id') @UseGuards(SessionGuard) @UseInterceptors(draftUpload, DraftPayload)
   update(@Req() request: AuthRequest, @Param('id', ParseIntPipe) id: number, @Body() body: UpdateDraftDto, @UploadedFiles() files?: DraftFiles) {
-    return this.activities.save(request.principal, body, id, body.revision, files?.image?.[0], files?.plan?.[0]);
+    return this.activities.save(request.principal, body, id, body.revision, files?.image?.[0], files?.plan?.[0], files?.letter?.[0]);
   }
   @Post(':id/cancel') @UseGuards(SessionGuard)
   cancel(@Req() request: AuthRequest, @Param('id', ParseIntPipe) id: number, @Body() body: CancelActivityDto) {
     this.auth.assertOrigin(request);
     return this.activities.cancel(request.principal, id, body.reason.trim());
   }
+  @Post(':id/end-early') @UseGuards(SessionGuard)
+  endEarly(@Req() request: AuthRequest, @Param('id', ParseIntPipe) id: number) {
+    this.auth.assertOrigin(request);
+    return this.activities.transitionOngoing(request.principal, id, 'pending_completed');
+  }
+  @Post(':id/incident') @UseGuards(SessionGuard)
+  reportIncident(@Req() request: AuthRequest, @Param('id', ParseIntPipe) id: number, @Body() body: CancelActivityDto) {
+    this.auth.assertOrigin(request);
+    return this.activities.transitionOngoing(request.principal, id, 'pending_issues', body.reason.trim());
+  }
+  @Post(':id/resume') @UseGuards(SessionGuard)
+  resume(@Req() request: AuthRequest, @Param('id', ParseIntPipe) id: number) {
+    this.auth.assertOrigin(request);
+    return this.activities.transitionOngoing(request.principal, id, 'progress');
+  }
+  @Post(':id/close-incident') @UseGuards(SessionGuard)
+  closeIncident(@Req() request: AuthRequest, @Param('id', ParseIntPipe) id: number) {
+    this.auth.assertOrigin(request);
+    return this.activities.transitionOngoing(request.principal, id, 'issues');
+  }
+  @Post(':id/finalize') @UseGuards(SessionGuard)
+  finalize(@Req() request: AuthRequest, @Param('id', ParseIntPipe) id: number) {
+    this.auth.assertOrigin(request);
+    return this.activities.finalize(request.principal, id);
+  }
   @Post(':id/tasks/:taskId/complete') @UseGuards(SessionGuard)
   completeTask(@Req() request: AuthRequest, @Param('id', ParseIntPipe) id: number, @Param('taskId', ParseIntPipe) taskId: number) {
     this.auth.assertOrigin(request);
     return this.activities.completeTask(request.principal, id, taskId);
-  }
-  @Patch(':id/published-details') @UseGuards(SessionGuard)
-  updatePublishedDetails(@Req() request: AuthRequest, @Param('id', ParseIntPipe) id: number, @Body() body: PublishedDetailsDto) {
-    this.auth.assertOrigin(request);
-    return this.activities.updatePublishedDetails(request.principal, id, body);
   }
   @Delete(':id') @UseGuards(SessionGuard)
   remove(@Req() request: AuthRequest, @Param('id', ParseIntPipe) id: number) {

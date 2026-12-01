@@ -1,6 +1,7 @@
-import Link from 'next/link';
-import { Icon } from './icon';
+import { BackLink } from './back-link';
 
-export function ActivityBackLink({ published = false }: { published?: boolean }) {
-  return <Link className="activity-back-link" href={published ? '/system?view=published' : '/system?view=activities'} prefetch={false}><Icon name="arrowLeft" />Quay lại</Link>;
+export function ActivityBackLink({ view = 'activities', upcoming = false }: {
+  view?: 'activities' | 'published' | 'attendance'; upcoming?: boolean;
+}) {
+  return <BackLink href={`/system?view=${view}${upcoming ? '&group=upcoming' : ''}`}>Quay lại</BackLink>;
 }
