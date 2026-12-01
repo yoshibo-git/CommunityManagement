@@ -12,7 +12,13 @@ import { BackLink } from './back-link';
 import type { SystemActivity } from '@/lib/workspace';
 
 const roles: Record<string, string> = { user: 'Người dùng', sinh_vien: 'Sinh viên', staff: 'Quản lý', can_bo_chuc_nang: 'Cán bộ chức năng', can_bo_khoa: 'Cán bộ khoa', admin: 'Quản trị viên' };
-const filterRoles = ['sinh_vien', 'staff', 'can_bo_chuc_nang', 'can_bo_khoa'] as const;
+const creatableRoles = ['sinh_vien', 'staff', 'can_bo_chuc_nang', 'can_bo_khoa'] as const;
+const accountTabs = [
+  { role: 'sinh_vien', label: 'Sinh viên' },
+  { role: 'staff', label: 'Quản lý' },
+  { role: 'can_bo_khoa', label: 'Chuyên môn' },
+  { role: 'can_bo_chuc_nang', label: 'Chức năng' },
+] as const;
 const categories = { accounts: 'Tài khoản', faculties: 'Phòng ban', points: 'Điểm hoạt động' } as const;
 const statuses: Record<string, string> = {
   pending_activation: 'Chờ kích hoạt', pending_faceio: 'Chờ đăng ký khuôn mặt', active: 'Đang hoạt động', locked: 'Đã khóa',
@@ -42,6 +48,7 @@ type AccountPage = { items: Account[]; total: number; page: number; pageSize: nu
 export function AdminAccounts({ activities, creating = false }: { activities: SystemActivity[]; creating?: boolean }) {
   const router = useRouter();
   const [category, setCategory] = useState<keyof typeof categories>('accounts');
+  const [accountRole, setAccountRole] = useState<(typeof accountTabs)[number]['role']>('sinh_vien');
   const [cohorts, setCohorts] = useState<{ id_khoa_hoc: number; ten_khoa_hoc: string }[]>([]);
   const [query, setQuery] = useState('');
   const [page, setPage] = useState(1);
@@ -56,6 +63,7 @@ export function AdminAccounts({ activities, creating = false }: { activities: Sy
   const [editing, setEditing] = useState(false);
   const [editFaculty, setEditFaculty] = useState('');
   const [editDepartment, setEditDepartment] = useState('');
+  const [editUnit, setEditUnit] = useState('');
   const [saving, setSaving] = useState(false);
   const [importing, setImporting] = useState(false);
   const [importFile, setImportFile] = useState<File | null>(null);
@@ -63,7 +71,7 @@ export function AdminAccounts({ activities, creating = false }: { activities: Sy
   const [importEdits, setImportEdits] = useState(new Map<number, Record<string, FormDataEntryValue>>());
   const [selectedLine, setSelectedLine] = useState<number>();
   const selectedImport = importRows?.find(({ line }) => line === selectedLine);
-  const [createRole, setCreateRole] = useState<string>(filterRoles[0]);
+  const [createRole, setCreateRole] = useState<string>(creatableRoles[0]);
   const [createDepartment, setCreateDepartment] = useState('');
   const rolePositions = createRole === 'can_bo_khoa' || (createRole === 'can_bo_chuc_nang' && !!createDepartment) ? positions[createRole] : null;
   const dialog = useRef<HTMLDialogElement>(null);
@@ -79,6 +87,7 @@ export function AdminAccounts({ activities, creating = false }: { activities: Sy
     const timer = setTimeout(async () => {
       try {
         const params = new URLSearchParams(query);
+        params.set('role', accountRole);
         params.set('page', String(page));
         const response = await fetch(`/api/backend/users?${params}`, { signal: controller.signal, cache: 'no-store' });
         if (!response.ok) throw new Error('Accounts unavailable');
@@ -95,7 +104,7 @@ export function AdminAccounts({ activities, creating = false }: { activities: Sy
       }
     }, page === 1 && new URLSearchParams(query).has('search') ? 250 : 0);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [creating, page, query, reload]);
+  }, [accountRole, creating, page, query, reload]);
 
   const hasMore = result !== null && page * result.pageSize < result.total;
   useEffect(() => {
@@ -240,8 +249,11 @@ export function AdminAccounts({ activities, creating = false }: { activities: Sy
   async function saveAccount(form: FormData) {
     if (!detail || saving) return;
     setSaving(true);
-    const faculty = form.get('faculty');
-    const department = form.get('department');
+    const isManager = detail.vai_tro.ten_vai_tro === 'staff';
+    const unit = form.get('unit');
+    const [kind, code] = typeof unit === 'string' ? [unit.slice(0, unit.indexOf(':')), unit.slice(unit.indexOf(':') + 1)] : [];
+    const faculty = isManager ? (kind === 'faculty' && (code !== detail.id_khoa || detail.id_phong_ban) ? code : undefined) : form.get('faculty');
+    const department = isManager ? (kind === 'department' ? code : undefined) : form.get('department');
     const editsOfficer = detail.vai_tro.ten_vai_tro === 'can_bo_khoa' ||
       (detail.vai_tro.ten_vai_tro === 'can_bo_chuc_nang' && !!editDepartment);
     const wasHead = detail.loai_nguoi_dung === 'truong_khoa' || detail.loai_nguoi_dung === 'truong_phong_ctsv';
@@ -273,6 +285,15 @@ export function AdminAccounts({ activities, creating = false }: { activities: Sy
 
   const facultyOptions = faculties?.map((item) => <option key={item.id_khoa} value={item.id_khoa}>{item.ten_khoa}</option>);
   const departmentOptions = departments.map((item) => <option key={item.id_phong_ban} value={item.id_phong_ban}>{item.ten_phong_ban}</option>);
+  const detailRole = detail?.vai_tro.ten_vai_tro;
+  const usesDepartment = detailRole === 'staff' || detailRole === 'can_bo_chuc_nang';
+  const filtersByUnit = accountRole === 'staff' || accountRole === 'can_bo_chuc_nang';
+  const unitOptions = <>
+    {departments.length > 0 && <hr />}
+    {departments.map((item) => <option key={item.id_phong_ban} value={`department:${item.id_phong_ban}`}>{item.ten_phong_ban}</option>)}
+    {!!faculties?.length && <hr />}
+    {faculties?.map((item) => <option key={item.id_khoa} value={`faculty:${item.id_khoa}`}>{item.ten_khoa}</option>)}
+  </>;
   const cohortOptions = cohorts.map((item) => <option key={item.id_khoa_hoc} value={item.id_khoa_hoc}>{item.ten_khoa_hoc}</option>);
   const facultyPlaceholder = loadingFaculties ? 'Đang tải danh sách khoa…' : faculties?.length === 0 ? 'Chưa có dữ liệu khoa' : 'Chọn khoa';
   const facultyRetry = !faculties && !loadingFaculties && <button type="button" className="text-button" onClick={() => void loadFaculties()}>Tải lại danh sách khoa</button>;
@@ -289,21 +310,21 @@ export function AdminAccounts({ activities, creating = false }: { activities: Sy
           <label className="field">Họ và tên<input name="name" defaultValue={selectedImport?.name} maxLength={150} required /></label>
           <label className="field">Email<input name="email" defaultValue={selectedImport?.email} type="email" maxLength={150} required /></label>
           <label className="field">Vai trò<SelectField name="role" value={createRole} onChange={(event) => setCreateRole(event.target.value)} required>
-            <option value="" disabled>Chọn vai trò</option>{filterRoles.map((role) => <option key={role} value={role}>{roles[role]}</option>)}
+            <option value="" disabled>Chọn vai trò</option>{creatableRoles.map((role) => <option key={role} value={role}>{roles[role]}</option>)}
           </SelectField></label>
-          {createRole === 'can_bo_chuc_nang' && <label className="field">Đơn vị công tác<SelectField name="department" value={createDepartment} onChange={(event) => setCreateDepartment(event.target.value)} required>
-            <option value="" disabled>Chọn đơn vị công tác</option>
+          <label className="field">Đơn vị chức năng<SelectField name="department" value={createRole === 'can_bo_chuc_nang' ? createDepartment : ''} onChange={(event) => setCreateDepartment(event.target.value)} disabled={createRole !== 'can_bo_chuc_nang'} required={createRole === 'can_bo_chuc_nang'}>
+            <option value="" disabled>Chọn đơn vị chức năng</option>
             {createDepartment && !departments.some(({ id_phong_ban }) => id_phong_ban === createDepartment) && <option value={createDepartment}>{createDepartment}</option>}
             {departmentOptions}
-          </SelectField></label>}
-          <label className="field">Chức trách<SelectField key={`${createRole}:${createDepartment}`} name="position" defaultValue={selectedImport?.role === createRole ? selectedImport.position ?? '' : ''} disabled={!rolePositions}>
-            <option value="">Chưa gán chức trách</option>
-            {rolePositions && <><option value="head">{rolePositions.head}</option><option value="deputy">{rolePositions.deputy}</option></>}
           </SelectField></label>
-          <label className="field">Khoa<SelectField name="faculty" defaultValue={selectedImport?.faculty ?? ''} disabled={loadingFaculties || !faculties?.length}>
+          <label className="field">Khoa<SelectField name="faculty" defaultValue={selectedImport?.faculty ?? ''} disabled={createRole === 'can_bo_chuc_nang' || loadingFaculties || !faculties?.length}>
             <option value="">Chưa gán khoa</option>
             {selectedImport?.faculty && !faculties?.some(({ id_khoa }) => id_khoa === selectedImport.faculty) && <option value={selectedImport.faculty}>{selectedImport.faculty}</option>}
             {facultyOptions}
+          </SelectField></label>
+          <label className="field">Chức trách<SelectField key={`${createRole}:${createDepartment}`} name="position" defaultValue={selectedImport?.role === createRole ? selectedImport.position ?? '' : ''} disabled={!rolePositions}>
+            <option value="">Chưa gán chức trách</option>
+            {rolePositions && <><option value="head">{rolePositions.head}</option><option value="deputy">{rolePositions.deputy}</option></>}
           </SelectField></label>
         </fieldset>
         {loadingFaculties && <p role="status">Đang tải danh sách khoa…</p>}
@@ -320,13 +341,13 @@ export function AdminAccounts({ activities, creating = false }: { activities: Sy
         setImportRows(null);
         setImportEdits(new Map());
         setSelectedLine(undefined);
-        setCreateRole(filterRoles[0]);
+        setCreateRole(creatableRoles[0]);
         setCreateDepartment('');
       }}
       onSelect={(row) => {
         const next = row.line === selectedLine ? null : row;
         setSelectedLine(next?.line);
-        setCreateRole(next ? (filterRoles.some((role) => role === next.role) ? next.role : '') : filterRoles[0]);
+        setCreateRole(next ? (creatableRoles.some((role) => role === next.role) ? next.role : '') : creatableRoles[0]);
         setCreateDepartment(next?.department ?? '');
       }} />
     </div>
@@ -341,23 +362,46 @@ export function AdminAccounts({ activities, creating = false }: { activities: Sy
       ))}
     </div>
     {category === 'accounts' && <>
+    <div className="account-tab-toolbar">
+    <div className="account-tabs" role="group" aria-label="Nhóm tài khoản">
+      {accountTabs.map(({ role, label }) => (
+        <button key={role} type="button" className="button button-outline" aria-pressed={accountRole === role} onClick={() => {
+          if (accountRole === role) return;
+          setAccountRole(role);
+          const filters = new URLSearchParams(query);
+          filters.delete('faculty');
+          filters.delete('department');
+          loadPage(1, filters.toString());
+        }}>{label}</button>
+      ))}
+    </div>
+    <Link className="button button-primary" href="/system?view=accounts&action=create">Tạo tài khoản</Link>
+    </div>
     <div className="accounts-controls">
     <form className="workspace-toolbar accounts-toolbar" onSubmit={(event) => event.preventDefault()} onChange={(event) => {
       const params = new URLSearchParams();
       for (const [field, value] of new FormData(event.currentTarget)) {
-        if (typeof value === 'string' && value.trim()) params.set(field, value.trim());
+        if (typeof value !== 'string' || !value.trim()) continue;
+        if (field === 'unit') {
+          const separator = value.indexOf(':');
+          params.set(value.slice(0, separator), value.slice(separator + 1));
+        } else params.set(field, value.trim());
       }
       loadPage(1, params.toString());
     }}>
       <label className="field">Tìm tài khoản<input type="search" name="search" maxLength={150} placeholder="Mã, họ tên, email hoặc trạng thái" /></label>
-      <label className="field">Vai trò<SelectField name="role"><option value="">Tất cả</option>{filterRoles.map((role) => <option key={role} value={role}>{roles[role]}</option>)}</SelectField></label>
-      <label className="field">Khoa<SelectField name="faculty" disabled={loadingFaculties}>
-        <option value="">Tất cả khoa</option>{facultyOptions}
+      <label className="field" key={accountRole}>{filtersByUnit ? 'Đơn vị' : 'Khoa'}<SelectField
+        name={accountRole === 'staff' ? 'unit' : filtersByUnit ? 'department' : 'faculty'} disabled={loadingFaculties}>
+        <option value="">{filtersByUnit ? 'Tất cả đơn vị' : 'Tất cả khoa'}</option>
+        {accountRole === 'staff' ? unitOptions : filtersByUnit ? departmentOptions : facultyOptions}
       </SelectField></label>
       <label className="field">Khóa học<SelectField name="cohortId" disabled={loadingFaculties}>
         <option value="">Tất cả khóa học</option>{cohortOptions}
       </SelectField></label>
-      <Link className="button button-primary" href="/system?view=accounts&action=create">Tạo tài khoản</Link>
+      <label className="field">Trạng thái<SelectField name="status">
+        <option value="">Tất cả</option>
+        {Object.entries(statuses).map(([status, label]) => <option key={status} value={status}>{label}</option>)}
+      </SelectField></label>
     </form>
     </div>
 
@@ -365,14 +409,19 @@ export function AdminAccounts({ activities, creating = false }: { activities: Sy
     {result?.items.length ? <>
         <div className="surface workspace-table accounts-table" role="region" aria-label="Danh sách tài khoản" tabIndex={0}>
           <table><caption>Tài khoản hệ thống ({result.total})</caption><thead><tr>
-            <th scope="col">Mã số định danh</th><th scope="col">Họ và tên</th><th scope="col">Email</th><th scope="col">Trạng thái</th><th scope="col">Thao tác</th>
+            <th scope="col">Mã số định danh</th><th scope="col">Họ và tên</th><th scope="col">Email</th>
+            <th scope="col">{filtersByUnit ? 'Đơn vị' : 'Khoa'}</th><th scope="col">Trạng thái</th><th scope="col">Thao tác</th>
           </tr></thead><tbody>{result.items.map((account) => {
           const canManageLock = ['staff', 'user', 'sinh_vien'].includes(account.vai_tro.ten_vai_tro);
           const canChangeStatus = ['active', 'locked'].includes(account.trang_thai);
           return <tr key={account.id_nguoi_dung}>
             <td><button className="text-button" type="button" disabled={opening} aria-haspopup="dialog"
               onClick={() => void openAccount(account.id_nguoi_dung)}>{account.ten_dang_nhap}</button></td>
-            <td>{account.ho_ten}</td><td>{account.email}</td><td>{statuses[account.trang_thai] ?? 'Chưa xác định'}</td>
+            <td>{account.ho_ten}</td><td>{account.email}</td>
+            <td>{(filtersByUnit
+              ? account.phong_ban?.ten_phong_ban ?? (accountRole === 'staff' ? account.khoa?.ten_khoa : null)
+              : account.khoa?.ten_khoa) ?? 'Chưa gán'}</td>
+            <td><span className="status-label" data-status={account.trang_thai}>{statuses[account.trang_thai] ?? 'Chưa xác định'}</span></td>
             <td><button type="button" className="text-button admin-table-action" data-unlock={account.trang_thai === 'locked'}
               aria-haspopup={canManageLock && canChangeStatus ? 'dialog' : undefined} onClick={() => {
                 if (!canManageLock) {
@@ -405,13 +454,24 @@ export function AdminAccounts({ activities, creating = false }: { activities: Sy
           <label className="field">Họ và tên<input name="name" defaultValue={detail.ho_ten} maxLength={150} required /></label>
           <label className="field">Email<input type="email" name="email" defaultValue={detail.email} maxLength={150} required readOnly={detail.trang_thai === 'pending_activation'} /></label>
           <label className="field">Số điện thoại<input type="tel" name="phone" defaultValue={detail.so_dien_thoai ?? ''} maxLength={20} /></label>
-          <label className="field">Khoa<SelectField name="faculty" value={editFaculty} disabled={loadingFaculties || !faculties?.length} onChange={(event) => setEditFaculty(event.target.value)}>
+          {!usesDepartment && <label className="field">Khoa<SelectField name="faculty" value={editFaculty} disabled={loadingFaculties || !faculties?.length} onChange={(event) => setEditFaculty(event.target.value)}>
             <option value="" disabled>{facultyPlaceholder}</option>
             {detail.id_khoa && !faculties?.some((item) => item.id_khoa === detail.id_khoa) && <option value={detail.id_khoa}>{detail.khoa?.ten_khoa ?? detail.id_khoa}</option>}
             {facultyOptions}
-          </SelectField></label>
-          {detail.vai_tro.ten_vai_tro === 'can_bo_chuc_nang' && <label className="field">Đơn vị công tác<SelectField name="department" value={editDepartment} onChange={(event) => setEditDepartment(event.target.value)} required>
-            <option value="" disabled>Chọn đơn vị công tác</option>
+          </SelectField></label>}
+          {detailRole === 'staff' && <label className="field">Đơn vị<SelectField name="unit" value={editUnit} onChange={(event) => setEditUnit(event.target.value)} disabled={loadingFaculties}>
+            <option value="" disabled>Chọn đơn vị</option>
+            {detail.id_phong_ban && !departments.some(({ id_phong_ban }) => id_phong_ban === detail.id_phong_ban) &&
+              <option value={`department:${detail.id_phong_ban}`}>{detail.phong_ban?.ten_phong_ban ?? detail.id_phong_ban}</option>}
+            {detail.id_khoa && !faculties?.some(({ id_khoa }) => id_khoa === detail.id_khoa) &&
+              <option value={`faculty:${detail.id_khoa}`}>{detail.khoa?.ten_khoa ?? detail.id_khoa}</option>}
+            {unitOptions}
+          </SelectField></label>}
+          {detailRole === 'can_bo_chuc_nang' && <label className="field">Đơn vị<SelectField name="department" value={editDepartment} onChange={(event) => setEditDepartment(event.target.value)}
+            disabled={loadingFaculties} required={detailRole === 'can_bo_chuc_nang'}>
+            <option value="" disabled>Chọn đơn vị</option>
+            {detail.id_phong_ban && !departments.some(({ id_phong_ban }) => id_phong_ban === detail.id_phong_ban) &&
+              <option value={detail.id_phong_ban}>{detail.phong_ban?.ten_phong_ban ?? detail.id_phong_ban}</option>}
             {departmentOptions}
           </SelectField></label>}
           {(detail.vai_tro.ten_vai_tro === 'can_bo_khoa' || (detail.vai_tro.ten_vai_tro === 'can_bo_chuc_nang' && !!editDepartment)) &&
@@ -426,17 +486,20 @@ export function AdminAccounts({ activities, creating = false }: { activities: Sy
       </form> : detail && <dl className="activity-facts account-detail-grid">
         <div><dt>Mã số định danh</dt><dd>{detail.ten_dang_nhap}</dd></div><div><dt>Họ và tên</dt><dd>{detail.ho_ten}</dd></div>
         <div><dt>Email</dt><dd>{detail.email}</dd></div>
-        <div><dt>Số điện thoại</dt><dd>{detail.so_dien_thoai ?? 'Chưa có'}</dd></div><div><dt>Khoa</dt><dd>{detail.khoa?.ten_khoa ?? 'Chưa có'}</dd></div>
+        <div><dt>Số điện thoại</dt><dd>{detail.so_dien_thoai ?? 'Chưa có'}</dd></div>
+        {usesDepartment
+          ? <div><dt>Đơn vị</dt><dd>{detail.phong_ban?.ten_phong_ban ?? (detailRole === 'staff' ? detail.khoa?.ten_khoa : null) ?? 'Chưa gán'}</dd></div>
+          : <div><dt>Khoa</dt><dd>{detail.khoa?.ten_khoa ?? 'Chưa có'}</dd></div>}
         <div><dt>Vai trò</dt><dd>{roles[detail.vai_tro.ten_vai_tro] ?? 'Chưa xác định'}</dd></div>
-        {detail.vai_tro.ten_vai_tro === 'can_bo_chuc_nang' && <div><dt>Đơn vị công tác</dt><dd>{detail.phong_ban?.ten_phong_ban ?? 'Chưa gán'}</dd></div>}
-        <div><dt>Khóa học</dt><dd>{detail.khoa_hoc?.ten_khoa_hoc ?? 'Chưa gán'}</dd></div>
-        <div><dt>Trạng thái</dt><dd>{statuses[detail.trang_thai] ?? 'Chưa xác định'}</dd></div>
+        {!usesDepartment && detailRole !== 'can_bo_khoa' && <div><dt>Khóa học</dt><dd>{detail.khoa_hoc?.ten_khoa_hoc ?? 'Chưa gán'}</dd></div>}
+        <div><dt>Trạng thái</dt><dd><span className="status-label" data-status={detail.trang_thai}>{statuses[detail.trang_thai] ?? 'Chưa xác định'}</span></dd></div>
       </dl>}
       {!editing && <form method="dialog" className="face-guide-actions">
         <button type="submit" className="button button-outline">Đóng</button>
         {detail && <button type="button" className="button button-primary" onClick={() => {
           setEditFaculty(detail.id_khoa ?? '');
           setEditDepartment(detail.id_phong_ban ?? '');
+          setEditUnit(detail.id_phong_ban ? `department:${detail.id_phong_ban}` : detail.id_khoa ? `faculty:${detail.id_khoa}` : '');
           setEditing(true);
           void loadFaculties();
         }}>Chỉnh sửa</button>}

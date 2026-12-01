@@ -1,4 +1,4 @@
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, ConflictException } from '@nestjs/common';
 import { IsISO8601, IsIn, IsInt, Matches, Max, Min } from 'class-validator';
 
 export const checkoutGraceMs = 2 * 60 * 60 * 1000;
@@ -23,5 +23,11 @@ export function validateSessionWindow(type: SessionConfigurationDto['type'], sta
 export function validateSessionStart(start: Date) {
   if (start.getTime() <= Date.now()) {
     throw new BadRequestException({ code: 'VALIDATION_ERROR', message: 'Giờ bắt đầu phiên phải nằm trong tương lai.' });
+  }
+}
+
+export function validateAttendanceOrder(checkInEnd?: Date, checkOutStart?: Date) {
+  if (checkInEnd && checkOutStart && checkOutStart < checkInEnd) {
+    throw new ConflictException({ code: 'STATE_CONFLICT', message: 'Check-out chỉ được bắt đầu từ lúc phiên Check-in kết thúc.' });
   }
 }

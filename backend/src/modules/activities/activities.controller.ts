@@ -67,6 +67,7 @@ export class DraftDto {
   @IsOptional() @IsNumber() @Min(-180) @Max(180) longitude?: number | null;
   @IsOptional() @IsInt() @Min(1) @Max(4294967295) capacity?: number | null;
   @ValidateIf((_object, value: unknown) => value !== undefined) @IsInt() @Min(0) @Max(2147483647) points?: number;
+  // Accepted for older API clients. The service determines this flag.
   @ValidateIf((_object, value: unknown) => value !== undefined) @IsBoolean() requiresCheckout?: boolean;
 }
 export class UpdateDraftDto extends DraftDto {

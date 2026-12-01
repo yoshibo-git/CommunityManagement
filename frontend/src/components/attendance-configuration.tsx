@@ -6,9 +6,9 @@ import Image from 'next/image';
 import { toDataURL } from 'qrcode';
 import type { SystemActivity } from '@/lib/workspace';
 import { useToast } from './toast';
+import { DateTimeField } from './date-time-field';
 
 const types = ['check_in', 'check_out'] as const;
-const vietnamTime = (value?: string) => value ? new Date(Date.parse(value) + 7 * 3600000).toISOString().slice(0, 16) : '';
 const sessionDate = new Intl.DateTimeFormat('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', dateStyle: 'short' });
 const sessionTime = new Intl.DateTimeFormat('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', timeStyle: 'short' });
 const formatCountdown = (ms: number) => {
@@ -140,12 +140,17 @@ export function AttendanceConfiguration({ activity, serverTime }: { activity: Sy
   async function submit(form?: FormData) {
     const revision = session?.revision;
     if (pending || refreshing || !canEdit || (!form && !revision)) return;
+    const startAt = String(form?.get('startAt') ?? '');
+    const endAt = String(form?.get('endAt') ?? '');
+    if (form && (!Number.isFinite(Date.parse(startAt)) || !Number.isFinite(Date.parse(endAt)))) {
+      toast('error', 'Chọn đủ ngày, giờ và phút theo bước 5 phút.');
+      return;
+    }
     setPending(true);
     try {
       const body = form ? {
         type, revision,
-        startAt: new Date(`${form.get('startAt')}+07:00`).toISOString(),
-        endAt: new Date(`${form.get('endAt')}+07:00`).toISOString(),
+        startAt, endAt,
         radius: Number(form.get('radius')),
       } : { type, revision };
       const response = await fetch(`/api/backend/activities/${activity.id}/attendance-sessions${form ? '' : '/cancel'}`, {
@@ -179,10 +184,10 @@ export function AttendanceConfiguration({ activity, serverTime }: { activity: Sy
         </button>)}
       </div>
       <form key={`${type}:${session?.revision ?? ''}`} onSubmit={(event) => { event.preventDefault(); void submit(new FormData(event.currentTarget)); }}>
-        <fieldset className="ongoing-activity-fields" disabled={!canEdit || pending || refreshing}>
-          <label className="field">Bắt đầu<input type="datetime-local" name="startAt" defaultValue={vietnamTime(session?.startAt)} required /></label>
-          <label className="field">Kết thúc<input type="datetime-local" name="endAt" defaultValue={vietnamTime(session?.endAt)} required /></label>
-          <label className="field">Bán kính GPS (m)<input type="number" name="radius" min="30" max="1000" defaultValue={session?.radius ?? 100} required /></label>
+        <fieldset className="attendance-session-fields" disabled={!canEdit || pending || refreshing}>
+          <DateTimeField label="Bắt đầu" name="startAt" defaultValue={session?.startAt} required />
+          <DateTimeField label="Kết thúc" name="endAt" defaultValue={session?.endAt} required />
+          <label className="field attendance-radius">Bán kính GPS (m)<input type="number" name="radius" min="30" max="1000" defaultValue={session?.radius ?? 100} required /></label>
         </fieldset>
         {draft && !activity.startAt && <p className="field-hint">Lưu lịch và địa điểm đã ghim trước khi cấu hình phiên.</p>}
         {(canEdit || (awaitingReview && !endedCheckIn)) && <div className="face-guide-actions attendance-panel-actions">

@@ -4,5 +4,5 @@ const reviewLabels: Record<string, string> = { pending: 'Chờ xét duyệt', ap
 
 export function ActivityStatusLabel({ status, reviewStatus }: { status: string; reviewStatus?: string | null }) {
   const label = status === 'draft' && reviewStatus ? reviewLabels[reviewStatus] : undefined;
-  return <span className="status-label activity-status-label" data-status={status}>{label ?? activityStatusLabel(status)}</span>;
+  return <span className="status-label activity-status-label" data-status={label ? reviewStatus ?? status : status}>{label ?? activityStatusLabel(status)}</span>;
 }

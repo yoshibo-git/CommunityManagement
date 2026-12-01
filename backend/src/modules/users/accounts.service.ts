@@ -288,6 +288,7 @@ export class AccountsService {
       }),
     ]);
     const key = (value: string) => value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+    const unitNameKey = (value: string) => value.normalize('NFC').trim().replace(/\s+/gu, ' ').toLocaleLowerCase('vi');
     const duplicatesInFile = (value: string, index: number, values: string[]) =>
       !!value && values.some((item, position) => position !== index && key(item) === key(value));
     const usernames = inputs.map(({ username }) => username);
@@ -296,10 +297,22 @@ export class AccountsService {
       const errors: string[] = [];
       const faculty = input.faculty;
       const department = input.department;
-      const matchedDepartment = department ? departments.find(({ id_phong_ban }) => key(id_phong_ban) === key(department)) : undefined;
-      const matchedFaculty = faculty ? (faculties.find(({ id_khoa }) => id_khoa === faculty) ??
+      let departmentError = 'Đơn vị công tác không hợp lệ với vai trò.';
+      let matchedDepartment = department ? departments.find(({ id_phong_ban }) => id_phong_ban === department) ??
+        departments.find(({ id_phong_ban }) => key(id_phong_ban) === key(department)) : undefined;
+      if (department && !matchedDepartment && input.role === 'can_bo_chuc_nang') {
+        const matches = departments.filter(({ ten_phong_ban }) => unitNameKey(ten_phong_ban) === unitNameKey(department));
+        if (matches.length === 1) [matchedDepartment] = matches;
+        else if (matches.length > 1) departmentError = 'Tên đơn vị bị trùng. Vui lòng nhập mã đơn vị.';
+      }
+      let matchedFaculty = faculty ? (faculties.find(({ id_khoa }) => id_khoa === faculty) ??
         faculties.find(({ id_khoa }) => key(id_khoa) === key(faculty))) : undefined;
-      if (faculty && !matchedFaculty) errors.push('Khoa không hợp lệ.');
+      if (faculty && !matchedFaculty) {
+        const name = unitNameKey(faculty);
+        const matches = faculties.filter(({ ten_khoa }) => unitNameKey(ten_khoa) === name);
+        if (matches.length === 1) [matchedFaculty] = matches;
+        else errors.push(matches.length ? 'Tên khoa bị trùng. Vui lòng nhập mã khoa.' : 'Khoa không hợp lệ.');
+      }
       if (existing.some(({ ten_dang_nhap, email }) => key(ten_dang_nhap) === key(input.username) || key(email) === key(input.email))) {
         errors.push('Tài khoản đã có sẵn.');
       }
@@ -307,7 +320,7 @@ export class AccountsService {
         errors.push('Trùng lặp');
       }
       if (input.role === 'can_bo_khoa' && !faculty) errors.push('Cán bộ khoa phải thuộc một khoa.');
-      if (input.role === 'can_bo_chuc_nang' ? !matchedDepartment : !!department) errors.push('Đơn vị công tác không hợp lệ với vai trò.');
+      if (input.role === 'can_bo_chuc_nang' ? !matchedDepartment : !!department) errors.push(departmentError);
       if (isStudentRole(input.role) && process.env.FACE_ENROLLMENT_DEMO !== 'true') errors.push('Chưa bật đăng ký khuôn mặt.');
       return { errors, matchedFaculty, matchedDepartment, cohortName: inferCohort(input) };
     });
@@ -329,6 +342,7 @@ export class AccountsService {
       ...(query.status && { trang_thai: query.status }),
       ...(query.type && { loai_nguoi_dung: query.type }),
       ...(query.faculty && { id_khoa: query.faculty }),
+      ...(query.department && { id_phong_ban: query.department }),
       ...(query.cohortId && { id_khoa_hoc: query.cohortId }),
     };
     const field = { id: 'id_nguoi_dung', name: 'ho_ten', username: 'ten_dang_nhap', email: 'email' } as const;
@@ -403,12 +417,16 @@ export class AccountsService {
           where: { id_khoa: body.faculty.trim() }, select: { id_khoa: true },
         });
         if (faculty === null) throw new BadRequestException({ code: 'VALIDATION_FAILED', message: 'Khoa không hợp lệ.' });
-        const chief = headType(account.vai_tro.ten_vai_tro);
+        const role = account.vai_tro.ten_vai_tro;
+        const chief = headType(role);
         const department = body.department === undefined ? undefined : await tx.phong_ban.findUnique({
           where: { id_phong_ban: body.department.trim() }, select: { id_phong_ban: true },
         });
-        if (department === null || (department && account.vai_tro.ten_vai_tro !== 'can_bo_chuc_nang')) {
+        if (department === null || (department && role !== 'can_bo_chuc_nang' && role !== 'staff')) {
           throw new BadRequestException('Đơn vị công tác không hợp lệ với vai trò.');
+        }
+        if (role === 'staff' && faculty && department) {
+          throw new BadRequestException('Chỉ chọn một đơn vị cho tài khoản Quản lý.');
         }
         const departmentId = department?.id_phong_ban ?? account.id_phong_ban;
         if (body.head && chief === 'truong_phong_ctsv' && !departmentId) {
@@ -419,7 +437,6 @@ export class AccountsService {
         if (body.head !== undefined && (!chief || (chief === 'truong_khoa' && !faculty?.id_khoa && !account.id_khoa))) {
           throw new BadRequestException('Chọn khoa và chức trách phù hợp với tài khoản.');
         }
-        const role = account.vai_tro.ten_vai_tro;
         const nextType = body.head !== undefined || movesDepartment ? (body.head ? chief : 'staff') : account.loai_nguoi_dung;
         if (role === 'can_bo_khoa' || role === 'can_bo_chuc_nang') {
           const types = leadershipTypes[role];
@@ -437,6 +454,8 @@ export class AccountsService {
             ho_ten: body.name.trim(), email: body.email, so_dien_thoai: body.phone,
             ...(faculty && { id_khoa: faculty.id_khoa }),
             ...(department && { id_phong_ban: department.id_phong_ban }),
+            ...(role === 'staff' && faculty && { id_phong_ban: null }),
+            ...(role === 'staff' && department && { id_khoa: null }),
             ...(nextType !== account.loai_nguoi_dung && { loai_nguoi_dung: nextType }),
           },
         });

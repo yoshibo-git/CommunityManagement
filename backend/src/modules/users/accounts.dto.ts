@@ -11,6 +11,7 @@ export class AccountsQuery {
   @IsOptional() @IsIn(statuses) status?: string;
   @IsOptional() @IsString() @MaxLength(30) type?: string;
   @IsOptional() @IsString() @MaxLength(20) faculty?: string;
+  @IsOptional() @IsString() @MaxLength(20) department?: string;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(4294967295) cohortId?: number;
   @IsOptional() @Matches(/^[1-9]\d{0,8}$/) page?: string;
   @IsOptional() @IsIn(['id', 'name', 'username', 'email']) sort?: 'id' | 'name' | 'username' | 'email';

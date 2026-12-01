@@ -1,3 +1,5 @@
+import type { Prisma } from '../../generated/prisma/client';
+
 type Officer = {
   vai_tro: { ten_vai_tro: string };
   loai_nguoi_dung: string | null;
@@ -7,12 +9,15 @@ type Officer = {
 };
 type ActivityScope = { pham_vi: string | null; id_khoa: string | null };
 
-export function studentActivityScope(student: { id_khoa: string | null; id_khoa_hoc: number | null }) {
+export function studentActivityScope(student: { id_khoa: string | null; id_khoa_hoc: number | null }): Prisma.hoat_dongWhereInput[] {
+  const cohort = student.id_khoa_hoc === null ? [] : [{ hoat_dong_khoa_hoc: { some: { id_khoa_hoc: student.id_khoa_hoc } } }];
   return [
     { pham_vi: null },
     { pham_vi: 'toan_truong' },
-    ...(student.id_khoa === null ? [] : [{ pham_vi: 'khoa', id_khoa: student.id_khoa }]),
-    ...(student.id_khoa_hoc === null ? [] : [{ pham_vi: 'khoa_hoc', hoat_dong_khoa_hoc: { some: { id_khoa_hoc: student.id_khoa_hoc } } }]),
+    ...(student.id_khoa === null ? [] : [{ pham_vi: 'khoa', id_khoa: student.id_khoa,
+      OR: [{ hoat_dong_khoa_hoc: { none: {} } }, ...cohort] }]),
+    ...cohort.map((filter) => ({ ...filter, pham_vi: 'khoa_hoc',
+      OR: [{ id_khoa: null }, ...(student.id_khoa === null ? [] : [{ id_khoa: student.id_khoa }])] })),
   ];
 }
 
