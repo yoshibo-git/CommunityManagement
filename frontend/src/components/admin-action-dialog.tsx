@@ -1,6 +1,7 @@
 'use client';
 
-import { useState, type RefObject } from 'react';
+import { useId, useState, type RefObject } from 'react';
+import { useToast } from './toast';
 
 export function AdminActionDialog({ dialog, title, message, onConfirm, confirmLabel = title, confirmClass = 'button button-outline activity-danger' }: {
   dialog: RefObject<HTMLDialogElement | null>;
@@ -11,24 +12,23 @@ export function AdminActionDialog({ dialog, title, message, onConfirm, confirmLa
   confirmClass?: string;
 }) {
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  return <dialog ref={dialog} className="surface face-guide" aria-label={title} onClose={() => setError(null)}
+  const id = useId();
+  const toast = useToast();
+  return <dialog ref={dialog} id={id} className="surface face-guide" aria-label={title}
     onCancel={(event) => { if (pending) event.preventDefault(); }}>
     <h2>{title}</h2>
     <p>{message}</p>
-    {error && <p role="alert">{error}</p>}
     <div className="face-guide-actions">
       <button type="button" className="button button-outline" disabled={pending} onClick={() => dialog.current?.close()}>Hủy</button>
       <button type="button" className={confirmClass} disabled={pending} onClick={async () => {
         if (pending) return;
-        setError(null);
         setPending(true);
         try {
           const failure = await onConfirm();
-          if (failure) setError(failure);
+          if (failure) toast('error', failure, dialog.current);
           else dialog.current?.close();
         } catch {
-          setError('Không thể kết nối dịch vụ.');
+          toast('error', 'Không thể kết nối dịch vụ.', dialog.current);
         } finally {
           setPending(false);
         }

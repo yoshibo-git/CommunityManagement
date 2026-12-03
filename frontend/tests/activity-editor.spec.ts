@@ -302,15 +302,36 @@ test('staff submits a plan and the reviewer opens its exact attempt from the not
     await staffCard.getByRole('link', { name: /^Xem chi tiết/ }).click();
     await expect(page).toHaveURL(staffDetail);
     await expect(page.getByRole('link', { name: 'Chỉnh sửa', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Gỡ', exact: true })).toBeDisabled();
+    await page.getByRole('link', { name: 'Chỉnh sửa', exact: true }).click();
+    const editorPublish = page.getByRole('button', { name: 'Công bố', exact: true });
+    await expect(editorPublish).toBeEnabled();
+    await page.getByLabel('Tên hoạt động').fill(`${name} đã sửa`);
+    await expect(editorPublish).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Gửi xét duyệt', exact: true })).toBeEnabled();
+    await page.getByLabel('Tên hoạt động').fill(name);
+    await expect(editorPublish).toBeEnabled();
+    await page.goto(staffDetail);
     await page.getByRole('button', { name: 'Công bố', exact: true }).click();
     const publish = page.getByRole('dialog', { name: 'Công bố hoạt động?' });
     await publish.getByRole('button', { name: 'Xác nhận công bố' }).click();
-    await expect(publish.getByRole('alert')).toContainText('Chọn đúng một Trưởng BTC');
-    await page.evaluate(({ activityId, actorId }) => {
-      localStorage.setItem(`cm:assignment-draft:${actorId}:${activityId}`, JSON.stringify({
-        v: 1, assignments: [{ key: 'leader', userId: String(actorId), name: 'Trưởng BTC', description: '', type: 'leader' }],
-      }));
+    await expect(publish.getByRole('list', { name: 'Thông báo thao tác' })).toContainText('Chọn đúng một Trưởng BTC');
+    const assignmentsSaved = await page.evaluate(async ({ activityId, actorId }) => {
+      const endpoint = `/api/backend/activities/${activityId}`;
+      const { name, revision } = await (await fetch(`${endpoint}/editor`)).json();
+      return (await fetch(endpoint, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, revision, saveAssignments: true, assignments: [{ userId: actorId, name: 'Trưởng BTC', type: 'leader' }] }),
+      })).ok;
     }, { activityId: id, actorId: principal.id });
+    expect(assignmentsSaved).toBe(true);
+    const publishEndpoint = `**/api/backend/activities/${id}`;
+    await page.route(publishEndpoint, (route) => route.fulfill({
+      status: 400, json: { message: 'Hoạt động đã đến giờ bắt đầu và hết hạn công bố.' },
+    }), { times: 1 });
+    await publish.getByRole('button', { name: 'Xác nhận công bố' }).click();
+    await expect(publish.getByRole('list', { name: 'Thông báo thao tác' })).toContainText('Hoạt động đã đến giờ bắt đầu và hết hạn công bố.');
+    await expect(publish).toBeVisible();
     await publish.getByRole('button', { name: 'Xác nhận công bố' }).click();
     await expect(page).toHaveURL('/system?view=activities&group=upcoming');
     await page.getByRole('button', { name: 'Xét duyệt', exact: true }).click();

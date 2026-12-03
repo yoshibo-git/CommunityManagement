@@ -154,7 +154,7 @@ export class AccountsService {
     }
   }
 
-  async updateDepartmentLeadership(principal: Principal, { kind, code, name, headId, deputyId }: UpdateDepartmentLeadershipDto) {
+  async updateDepartmentLeadership(principal: Principal, { kind, code, newCode, name, headId, deputyId }: UpdateDepartmentLeadershipDto) {
     if (headId !== null && headId === deputyId) throw new BadRequestException('Mỗi cán bộ chỉ được giữ một chức trách.');
     const role = kind === 'faculty' ? 'can_bo_khoa' : 'can_bo_chuc_nang';
     const types = leadershipTypes[role];
@@ -165,6 +165,17 @@ export class AccountsService {
         : await tx.phong_ban.findUnique({ where: { id_phong_ban: code } });
       if (!unit) throw new NotFoundException('Không tìm thấy đơn vị.');
       const unitCode = 'id_khoa' in unit ? unit.id_khoa : unit.id_phong_ban;
+      const nextCode = newCode ?? unitCode;
+      if (nextCode !== unitCode) {
+        if (kind === 'department' && (unitCode.toUpperCase() === 'CTSV' || nextCode.toUpperCase() === 'CTSV')) {
+          throw new ConflictException('Mã CTSV được dành riêng cho Phòng Công tác sinh viên.');
+        }
+        if (kind === 'faculty' && await tx.yeu_cau_duyet_hoat_dong.findFirst({
+          where: { anh_chup_ho_so: { path: '$.row.id_khoa', equals: unitCode } }, select: { id_yeu_cau_duyet: true },
+        })) {
+          throw new ConflictException('Khoa đã có hồ sơ xét duyệt sử dụng mã hiện tại.');
+        }
+      }
       const scope = leadershipScope(role, unitCode);
       const ids = [headId, deputyId].filter((id): id is number => id !== null);
       const holders = await tx.nguoi_dung.findMany({ where: { ...scope, loai_nguoi_dung: { in: types } }, select: leadershipSelect });
@@ -190,11 +201,18 @@ export class AccountsService {
         where: { ...scope, OR: [{ trang_thai: 'active' }, { loai_nguoi_dung: { in: types } }] },
         orderBy: [{ ho_ten: 'asc' }, { id_nguoi_dung: 'asc' }], select: leadershipSelect,
       });
-      if (name !== undefined) {
-        if (kind === 'faculty') await tx.khoa.update({ where: { id_khoa: unitCode }, data: { ten_khoa: name } });
-        else await tx.phong_ban.update({ where: { id_phong_ban: unitCode }, data: { ten_phong_ban: name } });
+      if (name !== undefined || nextCode !== unitCode) {
+        try {
+          if (kind === 'faculty') await tx.khoa.update({ where: { id_khoa: unitCode }, data: { id_khoa: nextCode, ten_khoa: name } });
+          else await tx.phong_ban.update({ where: { id_phong_ban: unitCode }, data: { id_phong_ban: nextCode, ten_phong_ban: name } });
+        } catch (error) {
+          if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+            throw new ConflictException('Mã đơn vị đã tồn tại trong danh mục này.');
+          }
+          throw error;
+        }
       }
-      return { kind, code: unitCode, name: name ?? ('ten_khoa' in unit ? unit.ten_khoa : unit.ten_phong_ban), ...leadershipDetails(officers, types) };
+      return { kind, code: nextCode, name: name ?? ('ten_khoa' in unit ? unit.ten_khoa : unit.ten_phong_ban), ...leadershipDetails(officers, types) };
     });
   }
 

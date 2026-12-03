@@ -7,6 +7,7 @@ import { ActivityAttendanceResults } from './activity-attendance-results';
 import { OngoingActivityAction } from './ongoing-activity-action';
 import { Icon } from './icon';
 import { SelectField } from './select-field';
+import { useToast } from './toast';
 import { automaticActivityCompletion, type SystemActivity } from '@/lib/workspace';
 
 type Review = {
@@ -68,6 +69,7 @@ export function ActivityReviews({ reviewId, officer, activities, tab }: { review
   const [error, setError] = useState('');
   const [reason, setReason] = useState('');
   const [rejectionError, setRejectionError] = useState('');
+  const toast = useToast();
   const rejectionDialog = useRef<HTMLDialogElement>(null);
   const [saving, setSaving] = useState(false);
   const [results, setResults] = useState<number>();
@@ -101,19 +103,23 @@ export function ActivityReviews({ reviewId, officer, activities, tab }: { review
   }, [activityId, attemptsOpen]);
   async function decide(decision: 'approved' | 'rejected') {
     if (!item || saving) return;
-    const setDecisionError = decision === 'rejected' ? setRejectionError : setError;
-    if (decision === 'rejected' && !reason.trim()) { setDecisionError('Nhập lý do từ chối.'); return; }
+    const modal = decision === 'rejected' ? rejectionDialog.current : null;
+    if (decision === 'rejected' && !reason.trim()) { setRejectionError('Nhập lý do từ chối.'); return; }
     setSaving(true);
-    setDecisionError('');
+    setRejectionError('');
     try {
       const response = await fetch(`${endpoint}/${item.id_yeu_cau_duyet}/decision`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ decision, reason }),
       });
-      if (!response.ok) throw new Error();
+      if (!response.ok) {
+        const failure = await response.json().catch(() => null) as { message?: string } | null;
+        toast('error', typeof failure?.message === 'string' ? failure.message : 'Không thể xử lý hồ sơ.', modal);
+        return;
+      }
       const { thoi_gian_xu_ly } = await response.json() as Pick<Detail, 'thoi_gian_xu_ly'>;
       if (decision === 'rejected') rejectionDialog.current?.close();
       setItem({ ...item, trang_thai: decision, thoi_gian_xu_ly, ly_do_tu_choi: decision === 'rejected' ? reason.trim() : null });
-    } catch { setDecisionError('Không thể xử lý hồ sơ. Hãy tải lại và kiểm tra trạng thái.'); }
+    } catch { toast('error', 'Không thể xử lý hồ sơ. Hãy tải lại và kiểm tra trạng thái.', modal); }
     finally { setSaving(false); }
   }
   const history = officer && tab === 'history';
@@ -252,7 +258,7 @@ export function ActivityReviews({ reviewId, officer, activities, tab }: { review
               rejectionDialog.current?.showModal();
             }}>Từ chối</button>
           </div>
-          <dialog ref={rejectionDialog} className="surface face-guide" aria-labelledby="rejection-dialog-title"
+          <dialog ref={rejectionDialog} id="rejection-dialog" className="surface face-guide" aria-labelledby="rejection-dialog-title"
             onCancel={(event) => { if (saving) event.preventDefault(); }}>
             <h2 id="rejection-dialog-title">Từ chối hồ sơ</h2>
             <form noValidate onSubmit={(event) => { event.preventDefault(); void decide('rejected'); }}>

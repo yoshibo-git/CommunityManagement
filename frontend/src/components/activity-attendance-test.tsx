@@ -38,7 +38,7 @@ export function ActivityAttendanceTest({ student, activity, serverTime, initialP
   const countdown = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
     .map((value) => String(value).padStart(2, '0')).join(':');
 
-  return <section className="surface activity-detail">
+  return <section id="activity-attendance" className="surface activity-detail">
     <div className="activity-detail-section-heading"><h2>Điểm danh</h2></div>
     <div className="evidence-tabs" role="group" aria-label="Phiên điểm danh">
       {sessionTypes.map((item) => <button type="button" key={item} className="button button-outline"

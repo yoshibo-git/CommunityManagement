@@ -1,6 +1,7 @@
 'use client';
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Icon } from './icon';
 
 const variants = {
@@ -10,8 +11,8 @@ const variants = {
   info: { icon: 'info', label: 'Thông tin', duration: 3000 },
 } as const;
 type ToastKind = keyof typeof variants;
-type Toast = { id: number; kind: ToastKind; message: string };
-const ToastContext = createContext<((kind: ToastKind, message: string) => void) | null>(null);
+type Toast = { id: number; kind: ToastKind; message: string; container: HTMLElement | null };
+const ToastContext = createContext<((kind: ToastKind, message: string, container?: HTMLElement | null) => void) | null>(null);
 
 function ToastItem({ toast, dismiss }: { toast: Toast; dismiss: (id: number) => void }) {
   const [closing, setClosing] = useState(false);
@@ -32,17 +33,8 @@ function ToastItem({ toast, dismiss }: { toast: Toast; dismiss: (id: number) => 
   </li>;
 }
 
-export function ToastProvider({ children }: { children: React.ReactNode }) {
-  const [toasts, setToasts] = useState<Toast[]>([]);
-  const nextId = useRef(0);
-  const show = useCallback((kind: ToastKind, message: string) => {
-    const id = ++nextId.current;
-    setToasts((current) => [...current, { id, kind, message }]);
-  }, []);
-  const dismiss = useCallback((id: number) => setToasts((current) => current.filter((toast) => toast.id !== id)), []);
-
-  return <ToastContext.Provider value={show}>
-    {children}
+function ToastStack({ toasts, dismiss }: { toasts: Toast[]; dismiss: (id: number) => void }) {
+  return <>
     <div className="toast-announcements">
       <div role="status" aria-live="polite" aria-atomic="false">
         {toasts.filter(({ kind }) => kind !== 'error').map(({ id, kind, message }) => <div key={id}>{variants[kind].label}: {message}</div>)}
@@ -54,6 +46,27 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
     {toasts.length > 0 && <ul aria-label="Thông báo thao tác" className="toast-stack">
       {toasts.map((toast) => <ToastItem key={toast.id} toast={toast} dismiss={dismiss} />)}
     </ul>}
+  </>;
+}
+
+export function ToastProvider({ children }: { children: React.ReactNode }) {
+  const [toasts, setToasts] = useState<Toast[]>([]);
+  const nextId = useRef(0);
+  const show = useCallback((kind: ToastKind, message: string, container: HTMLElement | null = null) => {
+    const id = ++nextId.current;
+    setToasts((current) => [...current, { id, kind, message, container }]);
+  }, []);
+  const dismiss = useCallback((id: number) => setToasts((current) => current.filter((toast) => toast.id !== id)), []);
+  const containers = new Set(toasts.map(({ container }) => container).filter((container) => container !== null));
+
+  return <ToastContext.Provider value={show}>
+    {children}
+    <ToastStack toasts={toasts.filter(({ container }) => container === null)} dismiss={dismiss} />
+    {[...containers].map((target) => createPortal(
+      <ToastStack toasts={toasts.filter(({ container }) => container === target)} dismiss={dismiss} />,
+      target,
+      target.id,
+    ))}
   </ToastContext.Provider>;
 }
 

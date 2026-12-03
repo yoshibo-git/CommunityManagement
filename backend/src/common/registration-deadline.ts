@@ -8,7 +8,7 @@ export function beforeRegistrationDeadline(startAt: Date, now = Date.now()) {
 // shortcut: allow late registration for attendance testing in development, remove after testing.
 export const lateRegistrationTestingEnabled = () => process.env.NODE_ENV === 'development';
 
-// shortcut: publish accepts any start date from today, restore the registration cutoff after testing.
-export function canPublishByStartDate(startAt: Date, now = Date.now()) {
-  return Math.floor((startAt.getTime() + offset) / day) >= Math.floor((now + offset) / day);
+// shortcut: publish accepts any time before start, restore the registration cutoff after testing.
+export function canPublishBeforeStart(startAt: Date, now = Date.now()) {
+  return now < startAt.getTime();
 }

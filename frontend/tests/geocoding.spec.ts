@@ -76,7 +76,7 @@ test('provider failure stays explicit and manual map selection remains available
   await page.route(endpoint, (route) => route.fulfill({ status: 503, json: {} }));
   await editor(page);
   await page.getByLabel('Địa điểm', { exact: true }).fill('Địa chỉ tìm kiếm');
-  await expect(page.getByText('Không thể tìm địa điểm. Bạn có thể chọn trực tiếp trên bản đồ.')).toBeVisible();
+  await expect(page.getByRole('list', { name: 'Thông báo thao tác' })).toContainText('Không thể tìm địa điểm. Bạn có thể chọn trực tiếp trên bản đồ.');
   await expect(page.getByRole('button', { name: 'Ghim vị trí', exact: true })).toBeEnabled();
 });
 

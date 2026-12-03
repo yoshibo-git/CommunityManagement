@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ActivityBackLink } from './activity-back-link';
+import { AdminActionDialog } from './admin-action-dialog';
 import { AttendanceConfiguration } from './attendance-configuration';
 import { DateTimeField } from './date-time-field';
 import { ActivityDocumentField, type ActivityDocument } from './activity-document-field';
@@ -12,9 +13,9 @@ import { ActivityImageDialog } from './activity-media';
 import { LocationPicker } from './location-picker';
 import { useToast } from './toast';
 import { assignmentKey, readAssignments, type Assignment } from '@/lib/activity-draft';
-import type { SystemActivity } from '@/lib/workspace';
+import { isActivityPublicationExpired, type SystemActivity } from '@/lib/workspace';
 
-type Draft = { id?: number; status: string; editable: boolean; external?: boolean; revision?: string; imageUrl?: string | null; imageName?: string | null; planUrl?: string | null; planName?: string | null; locationNote?: string | null; name: string; description: string | null; startAt: string | null; endAt: string | null; location: string | null; latitude: number | null; longitude: number | null; capacity: number | null; points: number; scope?: string | null; facultyId?: string | null; cohortIds?: number[]; reviewStatus?: string | null; reviewId?: number | null; letterName?: string | null };
+type Draft = { id?: number; status: string; editable: boolean; canPublish?: boolean; external?: boolean; revision?: string; imageUrl?: string | null; imageName?: string | null; planUrl?: string | null; planName?: string | null; locationNote?: string | null; name: string; description: string | null; startAt: string | null; endAt: string | null; location: string | null; latitude: number | null; longitude: number | null; capacity: number | null; points: number; scope?: string | null; facultyId?: string | null; cohortIds?: number[]; reviewStatus?: string | null; reviewId?: number | null; letterName?: string | null };
 type ScopeOptions = { faculties: { id_khoa: string; ten_khoa: string }[]; cohorts: { id_khoa_hoc: number; ten_khoa_hoc: string }[] };
 const empty: Draft = { status: 'draft', editable: true, name: '', description: '', startAt: null, endAt: null, location: '', latitude: null, longitude: null, capacity: null, points: 0 };
 const attendanceTypes = [['check_in', 'Check-in'], ['check_out', 'Check-out']] as const;
@@ -24,7 +25,7 @@ const draftFields = (draft: Draft | null) => draft && [
   [...(draft.cohortIds ?? [])].sort((first, second) => first - second),
 ];
 
-async function readDraft(id: number | null, signal?: AbortSignal): Promise<Draft> {
+async function readDraft(id: number | null, signal?: AbortSignal): Promise<Draft & { assignments?: Assignment[] }> {
   if (!id) return { ...empty };
   const response = await fetch(`/api/backend/activities/${id}/editor`, { signal, cache: 'no-store' });
   if (!response.ok) throw new Error('Không thể tải hoạt động hoặc bạn không có quyền truy cập.');
@@ -51,12 +52,14 @@ export function ActivityEditor({ actorId, id, openConfiguration = false, savedAc
   const lookupPending = loadedSearch !== search;
   const [locationSearch, setLocationSearch] = useState('');
   const [error, setError] = useState('');
-  const [lookupError, setLookupError] = useState('');
+  const [lookupFailed, setLookupFailed] = useState(false);
+  const [draftFailed, setDraftFailed] = useState(false);
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [pointsInput, setPointsInput] = useState('0');
   const leaveDialog = useRef<HTMLDialogElement>(null);
   const submitReviewDialog = useRef<HTMLDialogElement>(null);
+  const publishDialog = useRef<HTMLDialogElement>(null);
   const leaveTarget = useRef<URL | null>(null);
   const leaveConfirmed = useRef(false);
   const submissionId = useRef<string | null>(null);
@@ -75,7 +78,6 @@ export function ActivityEditor({ actorId, id, openConfiguration = false, savedAc
   useEffect(() => () => { if (image) URL.revokeObjectURL(image.url); }, [image]);
   useEffect(() => () => { if (plan) URL.revokeObjectURL(plan.url); }, [plan]);
   useEffect(() => () => { if (letter) URL.revokeObjectURL(letter.url); }, [letter]);
-  const [storageConflict, setStorageConflict] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const ready = draft !== null;
   useEffect(() => { if (ready) heading.current?.focus({ preventScroll: true }); }, [ready, id]);
@@ -84,9 +86,9 @@ export function ActivityEditor({ actorId, id, openConfiguration = false, savedAc
     void fetch('/api/backend/activities/scope-options', { signal: controller.signal, cache: 'no-store' }).then(async (response) => {
       if (!response.ok) throw new Error();
       setScopeOptions(await response.json() as ScopeOptions);
-    }).catch(() => { if (!controller.signal.aborted) setError('Không thể tải danh mục khoa và khóa học.'); });
+    }).catch(() => { if (!controller.signal.aborted) toast('error', 'Không thể tải danh mục khoa và khóa học.'); });
     return () => controller.abort();
-  }, []);
+  }, [toast]);
   useEffect(() => {
     const controller = new AbortController();
     void readDraft(id, controller.signal).then((data) => {
@@ -98,14 +100,18 @@ export function ActivityEditor({ actorId, id, openConfiguration = false, savedAc
       setPointsInput(String(data.points));
       try {
         if (data.editable) {
-          const currentAssignments = readAssignments(actorId, id);
+          const currentAssignments = data.assignments?.length ? data.assignments : readAssignments(actorId, id);
           setAssignments(currentAssignments);
-          setOriginalAssignments(currentAssignments);
+          setOriginalAssignments(data.assignments ?? []);
         }
-      } catch { setError('Không thể đọc phân công tạm trong trình duyệt.'); }
-    }).catch(() => { if (!controller.signal.aborted) setError('Không thể tải hoạt động hoặc bạn không có quyền truy cập.'); });
+      } catch { toast('error', 'Không thể tải một số phân công cũ.'); }
+    }).catch(() => {
+      if (controller.signal.aborted) return;
+      setDraftFailed(true);
+      toast('error', 'Không thể tải hoạt động hoặc bạn không có quyền truy cập.');
+    });
     return () => controller.abort();
-  }, [actorId, id]);
+  }, [actorId, id, toast]);
   useEffect(() => {
     if (tab !== 'assignments') return;
     const controller = new AbortController();
@@ -117,20 +123,15 @@ export function ActivityEditor({ actorId, id, openConfiguration = false, savedAc
         return response.json();
       };
       void Promise.all([read(url), read(url + '&role=staff')]).then(([data, staff]) => {
-        if (!controller.signal.aborted) { setAccounts(data); setLeaders(staff); setLookupError(''); setLoadedSearch(search); }
-      }).catch(() => { if (!controller.signal.aborted) { setLookupError('Không thể tải người phụ trách.'); setLoadedSearch(search); } });
+        if (!controller.signal.aborted) { setAccounts(data); setLeaders(staff); setLookupFailed(false); setLoadedSearch(search); }
+      }).catch(() => {
+        if (controller.signal.aborted) return;
+        setLookupFailed(true); setLoadedSearch(search);
+        toast('error', 'Không thể tải người phụ trách.');
+      });
     }, 200);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [search, tab]);
-  useEffect(() => {
-    function changed(event: StorageEvent) {
-      if (event.key === assignmentKey(actorId, draft?.id ?? id)) {
-        setStorageConflict(true); setError('Phân công tạm đã thay đổi ở tab khác. Tải lại trang trước khi lưu tiếp.');
-      }
-    }
-    window.addEventListener('storage', changed);
-    return () => window.removeEventListener('storage', changed);
-  }, [actorId, draft?.id, id]);
+  }, [search, tab, toast]);
   useEffect(() => {
     if (!dirty && !assignmentDirty && !image && !plan && !letter && !removeImage && !removePlan && !removeLetter) return;
     function unload(event: BeforeUnloadEvent) { if (!leaveConfirmed.current) event.preventDefault(); }
@@ -154,12 +155,6 @@ export function ActivityEditor({ actorId, id, openConfiguration = false, savedAc
     if (imageInput.current) imageInput.current.value = '';
   }
 
-  function storeAssignments(activityId = draft?.id) {
-    if (storageConflict) throw new Error('Assignment conflict.');
-    localStorage.setItem(assignmentKey(actorId, activityId), JSON.stringify({ v: 1, assignments }));
-    setAssignmentDirty(false);
-    setOriginalAssignments(assignments);
-  }
   function change(field: keyof Draft, value: Draft[keyof Draft]) { setDraft((current) => current ? { ...current, [field]: value } : current); setDirty(true); }
   function changeAssignment(index: number, field: keyof Assignment, value: string) { setAssignments((current) => current.map((row, i) => i === index ? { ...row, [field]: value } : row)); setAssignmentDirty(true); }
 
@@ -190,15 +185,55 @@ export function ActivityEditor({ actorId, id, openConfiguration = false, savedAc
     return sessions;
   }
 
-  const hasChanges = JSON.stringify(draftFields(draft)) !== JSON.stringify(draftFields(originalDraft)) ||
+  const contentChanged = JSON.stringify(draftFields(draft)) !== JSON.stringify(draftFields(originalDraft)) ||
     !!originalDraft && (String(Number(pointsInput)) !== String(originalDraft.points) ||
       formStart !== (originalDraft.startAt ?? '') || formEnd !== (originalDraft.endAt ?? '')) ||
-    JSON.stringify(assignments) !== JSON.stringify(originalAssignments) ||
     !!(image || plan || letter || removeImage || removePlan || removeLetter);
+  const assignmentsChanged = JSON.stringify(assignments) !== JSON.stringify(originalAssignments);
+  const hasChanges = contentChanged || assignmentsChanged;
+  const saveAssignmentsOnly = !!draft?.id && assignmentsChanged && !contentChanged;
+  const [publicationClock, setPublicationClock] = useState(0);
+  const serverNow = Date.parse(serverTime);
+  const publicationExpired = isActivityPublicationExpired(draft?.startAt, Math.max(serverNow, publicationClock));
+  const publicationStart = Date.parse(draft?.startAt ?? '');
+  useEffect(() => {
+    if (!Number.isFinite(publicationStart) || publicationExpired) return;
+    const started = performance.now();
+    const timer = window.setInterval(() => {
+      const now = serverNow + performance.now() - started;
+      if (now >= publicationStart) setPublicationClock(now);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [publicationStart, publicationExpired, serverNow]);
+  const canPublish = !!draft?.canPublish && !publicationExpired && !contentChanged && !saving;
+
+  async function publish() {
+    if (!draft?.id || !canPublish) return 'Hoạt động chưa đủ điều kiện công bố.';
+    if (assignments.filter(({ type }) => type === 'leader').length !== 1) return 'Chọn đúng một Trưởng BTC trước khi công bố.';
+    if (assignments.some(({ name, userId }) => !name.trim() || !userId)) return 'Nhập tên và chọn người phụ trách cho từng nhiệm vụ.';
+    setSaving(true);
+    try {
+      const response = await fetch(`/api/backend/activities/${draft.id}`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: draft.name, revision: draft.revision, publish: true,
+          assignments: assignments.map(({ name, userId, type, description }) => ({ name, userId: Number(userId), type, description })) }),
+      });
+      if (!response.ok) {
+        const failure = await response.json().catch(() => null) as { message?: string } | null;
+        return failure?.message ?? 'Không thể công bố hoạt động.';
+      }
+      leaveConfirmed.current = true;
+      try { localStorage.removeItem(assignmentKey(actorId, draft.id)); } catch { /* The publication was committed. */ }
+      toast('success', 'Đã công bố hoạt động.');
+      router.replace('/system?view=activities&group=upcoming');
+      router.refresh();
+      return null;
+    } finally { setSaving(false); }
+  }
 
   async function save(confirmed = false) {
-    if (!draft || !draft.editable || saving || storageConflict || !editorForm.current || (draft.id && !hasChanges)) return;
-    const submitReview = !draft.external;
+    if (!draft || !draft.editable || saving || !editorForm.current || (draft.id && !hasChanges)) return;
+    const submitReview = !draft.external && !saveAssignmentsOnly;
     if (submitReview && (!draft.scope || (draft.scope === 'khoa' && !draft.facultyId) || (draft.scope === 'khoa_hoc' && !draft.cohortIds?.length))) {
       setTab('information'); setError('Chọn phạm vi và đối tượng tham gia.'); return;
     }
@@ -233,8 +268,10 @@ export function ActivityEditor({ actorId, id, openConfiguration = false, savedAc
     setSaving(true); setError('');
     try {
       const { name, description, location, locationNote, latitude, longitude, capacity } = draft;
-      const payload = JSON.stringify({ name, description: description?.trim() || null, startAt, endAt, location, locationNote: locationNote?.trim() || null, latitude, longitude, capacity, points,
-        assignments: assignments.map((row) => ({ name: row.name, userId: Number(row.userId), type: row.type, description: row.description })),
+      const assignmentPayload = assignments.map((row) => ({ name: row.name, userId: Number(row.userId), type: row.type, description: row.description }));
+      const payload = JSON.stringify(saveAssignmentsOnly ? { name, saveAssignments: true, assignments: assignmentPayload, revision: draft.revision }
+        : { name, description: description?.trim() || null, startAt, endAt, location, locationNote: locationNote?.trim() || null, latitude, longitude, capacity, points,
+        assignments: assignmentPayload,
         ...(attendanceSessions.length > 0 && { attendanceSessions }),
         ...(removeImage && { removeImage }), ...(removePlan && { removePlan }), ...(removeLetter && { removeLetter }),
         ...(!draft.external && { scope: draft.scope, facultyId: draft.facultyId, cohortIds: draft.cohortIds }),
@@ -258,14 +295,16 @@ export function ActivityEditor({ actorId, id, openConfiguration = false, savedAc
       }
       const result = await response.json() as { id: number };
       submissionId.current = null;
-      toast('success', submitReview ? 'Đã gửi hồ sơ xét duyệt.' : 'Đã lưu hoạt động.');
+      toast('success', submitReview ? 'Đã gửi hồ sơ xét duyệt.' : saveAssignmentsOnly ? 'Đã lưu phân công.' : 'Đã lưu hoạt động.');
+      setAssignmentDirty(false);
       try {
-        storeAssignments(result.id);
-        if (!draft.id) localStorage.removeItem(assignmentKey(actorId));
-      } catch { toast('warning', 'Không thể lưu phân công tạm trong trình duyệt.'); }
+        localStorage.removeItem(assignmentKey(actorId, draft.id));
+      } catch { /* Old local drafts are only a fallback. */ }
       if (submitReview) router.replace(`/system?view=activities&activity=${result.id}`);
       else {
         const saved = await readDraft(result.id);
+        setAssignments(saved.assignments ?? []);
+        setOriginalAssignments(saved.assignments ?? []);
         setDraft(saved); setOriginalDraft(saved); setFormStart(saved.startAt ?? ''); setFormEnd(saved.endAt ?? '');
         setPointsInput(String(saved.points)); setDirty(false); clearImageSelection();
         setRemoveImage(false); setRemovePlan(false); setPlan(null);
@@ -274,8 +313,10 @@ export function ActivityEditor({ actorId, id, openConfiguration = false, savedAc
     } catch { toast('error', 'Không thể tải phản hồi từ dịch vụ. Vui lòng kiểm tra trạng thái hoạt động trước khi lưu lại.'); }
     finally { setSaving(false); }
   }
-  if (!draft) return <div className="container system-workspace"><h1>{id ? 'Chỉnh sửa hoạt động' : 'Tạo hoạt động'}</h1>{error ? <p role="alert">{error}</p> : <p role="status">Đang tải hoạt động…</p>}</div>;
-  const disabled = !draft.editable || saving || storageConflict;
+  if (!draft) return <div className="container system-workspace"><h1>{id ? 'Chỉnh sửa hoạt động' : 'Tạo hoạt động'}</h1>{draftFailed
+    ? <button type="button" className="button button-outline" onClick={() => window.location.reload()}>Thử lại</button>
+    : <p role="status">Đang tải hoạt động…</p>}</div>;
+  const disabled = !draft.editable || saving;
   const previewImage = removeImage ? null : image?.url ?? draft.imageUrl;
   const imageName = previewImage ? image?.file.name ?? draft.imageName ?? 'Ảnh minh họa' : '';
   return <div className="container system-workspace activity-editor">
@@ -298,10 +339,15 @@ export function ActivityEditor({ actorId, id, openConfiguration = false, savedAc
     {!draft.editable && <p className="service-notice">{draft.reviewStatus === 'pending' ? 'Hồ sơ đang chờ xét duyệt.' : 'Hoạt động đã công bố chỉ được xem.'}</p>}
     <div className="staff-activity-detail-toolbar">
       <div className="evidence-tabs" role="group" aria-label="Nội dung hoạt động">{[['information', 'Tổng quan'], ['schedule', 'Lịch và địa điểm'], ['assignments', 'Phân công'], ...(draft.editable ? [['configuration', 'Điểm danh']] : [])].map(([value, label]) => <button type="button" className="button button-outline" key={value} aria-pressed={tab === value} onClick={() => setTab(value)}>{label}</button>)}</div>
-      {(tab !== 'configuration' || !draft.id) && <div className="activity-card-actions staff-activity-detail-actions">
-        <button className="button button-primary" type="submit" form={formId} disabled={disabled || (!!draft.id && !hasChanges)}>{draft.external ? 'Lưu hoạt động' : saving ? 'Đang gửi…' : 'Gửi xét duyệt'}</button>
-      </div>}
+      <div className="activity-card-actions staff-activity-detail-actions">
+        {draft.id && <button className="button button-primary" type="button" disabled={!canPublish}
+          onClick={() => publishDialog.current?.showModal()}>{publicationExpired ? 'Hết hạn' : 'Công bố'}</button>}
+        <button className="button button-primary" type="submit" form={formId} disabled={disabled || (!!draft.id && !hasChanges)}>{saveAssignmentsOnly ? 'Lưu phân công' : draft.external ? 'Lưu hoạt động' : saving ? 'Đang gửi…' : 'Gửi xét duyệt'}</button>
+      </div>
     </div>
+    {draft.id && <AdminActionDialog dialog={publishDialog} title="Công bố hoạt động?" confirmLabel="Xác nhận công bố"
+      confirmClass="button button-primary" message={`Hoạt động “${draft.name}” sẽ mở đăng ký và người phụ trách sẽ nhận thông báo phân công.`}
+      onConfirm={publish} />}
     <dialog ref={removeDialog} className="surface face-guide" aria-labelledby="remove-activity-file-title">
       <h2 id="remove-activity-file-title">{removeFile === 'image' ? 'Gỡ ảnh minh họa?' : removeFile === 'letter' ? 'Gỡ tệp công văn?' : 'Gỡ tệp kế hoạch?'}</h2>
       <p>Tệp đã lưu sẽ được gỡ sau khi bạn lưu thay đổi.</p>
@@ -438,8 +484,7 @@ export function ActivityEditor({ actorId, id, openConfiguration = false, savedAc
         <div hidden={tab !== 'assignments'} className="assignment-editor">
           <div className="field"><label htmlFor="assignee-search">Tìm người phụ trách</label><input id="assignee-search" type="search" maxLength={100} value={search} onChange={(event) => setSearch(event.target.value)} /></div>
           {lookupPending && <p role="status">Đang tải người phụ trách…</p>}
-          {!lookupPending && lookupError && <p id="assignee-lookup-error" role="alert">{lookupError}</p>}
-          {!lookupPending && !lookupError && accounts.length === 0 && <p role="status">Không tìm thấy người phụ trách phù hợp.</p>}
+          {!lookupPending && !lookupFailed && accounts.length === 0 && <p role="status">Không tìm thấy người phụ trách phù hợp.</p>}
           {assignments.map((row, index) => <section className="assignment-row" key={row.key}><div className="assignment-row-heading"><h2>Nhiệm vụ {index + 1}</h2><button className="text-button activity-danger" type="button" onClick={() => { setAssignments((current) => current.filter((item) => item.key !== row.key)); setAssignmentDirty(true); }}>Xóa nhiệm vụ</button></div><div className="editor-grid">
             <div className="field"><label htmlFor={`task-type-${row.key}`}>Loại nhiệm vụ</label><SelectField id={`task-type-${row.key}`} value={row.type} onChange={(event) => {
               if (event.target.value === 'leader' && assignments.some((item) => item.key !== row.key && item.type === 'leader')) {
@@ -453,7 +498,7 @@ export function ActivityEditor({ actorId, id, openConfiguration = false, savedAc
               setAssignmentDirty(true);
             }}><option value="member">Thành viên</option><option value="leader" disabled={assignments.some((item) => item.key !== row.key && item.type === 'leader')}>Trưởng BTC</option></SelectField></div>
             <div className="field"><label htmlFor={`task-name-${row.key}`}>Tên nhiệm vụ</label><input id={`task-name-${row.key}`} maxLength={255} value={row.name} onChange={(event) => changeAssignment(index, 'name', event.target.value)} /></div>
-            <div className="field"><label htmlFor={`task-user-${row.key}`}>Người phụ trách</label><SelectField id={`task-user-${row.key}`} value={row.userId} aria-busy={lookupPending} aria-describedby={!lookupPending && lookupError ? 'assignee-lookup-error' : undefined} onChange={(event) => {
+            <div className="field"><label htmlFor={`task-user-${row.key}`}>Người phụ trách</label><SelectField id={`task-user-${row.key}`} value={row.userId} aria-busy={lookupPending} onChange={(event) => {
               const userId = event.target.value;
               setAssignments((current) => current.map((item) => item.key === row.key ? { ...item, userId, assigneeName: (row.type === 'leader' ? leaders : accounts).find((account) => String(account.id_nguoi_dung) === userId)?.ho_ten } : item));
               setAssignmentDirty(true);

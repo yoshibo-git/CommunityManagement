@@ -28,7 +28,6 @@ export function AdminDepartments({ onChanged }: { onChanged: () => Promise<void>
   const [selected, setSelected] = useState<Department | null>(null);
 
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState('');
 
   useEffect(() => {
     const controller = new AbortController();
@@ -67,9 +66,8 @@ export function AdminDepartments({ onChanged }: { onChanged: () => Promise<void>
     const values = new FormData(form);
     const headId = Number(values.get('headId')) || null;
     const deputyId = Number(values.get('deputyId')) || null;
-    setError('');
     if (headId !== null && headId === deputyId) {
-      setError('Chọn hai cán bộ khác nhau cho hai chức trách.');
+      toast('warning', 'Chọn 2 cán bộ khác nhau.', dialog.current);
       return;
     }
     setSaving(true);
@@ -78,11 +76,11 @@ export function AdminDepartments({ onChanged }: { onChanged: () => Promise<void>
         method: creating ? 'POST' : 'PATCH', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(creating
           ? { kind: values.get('kind'), code: values.get('code'), name: values.get('name') }
-          : { kind: selected?.kind, code: selected?.code, name: values.get('name'), headId, deputyId }),
+          : { kind: selected?.kind, code: selected?.code, newCode: values.get('code'), name: values.get('name'), headId, deputyId }),
       });
       if (!response.ok) {
         const data = await response.json().catch(() => null) as { message?: string } | null;
-        setError(typeof data?.message === 'string' ? data.message : (creating ? 'Không thể tạo đơn vị.' : 'Không thể lưu thông tin đơn vị.'));
+        toast('error', typeof data?.message === 'string' ? data.message : (creating ? 'Không thể tạo đơn vị.' : 'Không thể lưu thông tin đơn vị.'), dialog.current);
         return;
       }
       const updated = await response.json() as Department;
@@ -91,14 +89,14 @@ export function AdminDepartments({ onChanged }: { onChanged: () => Promise<void>
         setKind(updated.kind);
         void onChanged();
       } else {
-        setRows((current) => current?.map((row) => row.kind === updated.kind && row.code === updated.code ? updated : row)
+        setRows((current) => current?.map((row) => row.kind === updated.kind && row.code === selected?.code ? updated : row)
           .sort((a, b) => a.name.localeCompare(b.name, 'vi')) ?? null);
-        if (updated.name !== selected?.name) void onChanged();
+        if (updated.name !== selected?.name || updated.code !== selected?.code) void onChanged();
       }
       dialog.current?.close();
       toast('success', creating ? 'Đã tạo đơn vị.' : 'Đã cập nhật thông tin đơn vị.');
     } catch {
-      setError('Không thể kết nối dịch vụ quản lý phòng ban.');
+      toast('error', 'Không thể kết nối dịch vụ quản lý phòng ban.', dialog.current);
     } finally {
       setSaving(false);
     }
@@ -114,7 +112,6 @@ export function AdminDepartments({ onChanged }: { onChanged: () => Promise<void>
           onClick={() => setKind(type)}>{unitLabels[type]}</button>)}
       </div>
       <button type="button" className="button button-primary" aria-haspopup="dialog" disabled={!rows} onClick={() => {
-        setError('');
         setCreating(true);
         dialog.current?.showModal();
       }}>Tạo đơn vị</button>
@@ -125,7 +122,6 @@ export function AdminDepartments({ onChanged }: { onChanged: () => Promise<void>
         <tbody>
           {visibleRows?.map((row) => <tr key={`${row.kind}:${row.code}`}>
             <th scope="row"><button type="button" className="text-button" aria-haspopup="dialog" onClick={() => {
-              setError('');
               setSelected(row);
               dialog.current?.showModal();
             }}>{row.code}</button></th>
@@ -149,7 +145,7 @@ export function AdminDepartments({ onChanged }: { onChanged: () => Promise<void>
     <AdminActionDialog dialog={deleteDialog} title="Xóa đơn vị" message={
       `Xóa đơn vị ${deleteTarget?.name ?? ''} (${deleteTarget?.code ?? ''}) khỏi danh mục. Chỉ có thể xóa đơn vị chưa có dữ liệu liên kết.`
     } onConfirm={removeDepartment} />
-    <dialog ref={dialog} className="surface face-guide department-dialog" aria-labelledby="department-details-title"
+    <dialog ref={dialog} id="department-details" className="surface face-guide department-dialog" aria-labelledby="department-details-title"
       onCancel={(event) => { if (saving) event.preventDefault(); }} onClose={() => { setSelected(null); setCreating(false); }}>
       <h2 id="department-details-title">{creating ? 'Tạo đơn vị' : 'Thông tin đơn vị'}</h2>
       {(creating || selected) && <form className="department-grid" aria-busy={saving} onSubmit={(event) => {
@@ -157,7 +153,7 @@ export function AdminDepartments({ onChanged }: { onChanged: () => Promise<void>
         void save(event.currentTarget);
       }}>
         <label className="field department-wide">Tên đơn vị<input name="name" defaultValue={selected?.name} readOnly={saving} required maxLength={150} /></label>
-        <label className="field">Mã đơn vị<input name="code" defaultValue={selected?.code} readOnly={!creating || saving} required maxLength={20} /></label>
+        <label className="field">Mã đơn vị<input name="code" defaultValue={selected?.code} readOnly={saving || (selected?.kind === 'department' && selected.code.toUpperCase() === 'CTSV')} required maxLength={20} /></label>
         <label className="field">Loại đơn vị
           {selected ? <input value={unitLabels[selected.kind]} disabled /> :
             <SelectField name="kind" defaultValue={kind} disabled={saving}>
@@ -176,7 +172,6 @@ export function AdminDepartments({ onChanged }: { onChanged: () => Promise<void>
             </SelectField>
           </label>;
         })}
-        {error && <p role="alert">{error}</p>}
         <div className="face-guide-actions">
           <button type="submit" className="button button-primary" disabled={saving}>{saving ? 'Đang lưu…' : creating ? 'Tạo đơn vị' : 'Lưu'}</button>
           <button type="button" className="button button-outline" disabled={saving} onClick={() => dialog.current?.close()}>Đóng</button>

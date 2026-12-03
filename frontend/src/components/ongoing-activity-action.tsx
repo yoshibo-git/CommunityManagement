@@ -31,7 +31,7 @@ export function OngoingActivityAction({ activity, action, enabled, detail = fals
   async function submit(form: FormData) {
     if (pending) return;
     const reason = String(form.get('reason') ?? '').trim();
-    if (incident && !reason) { toast('error', 'Nhập lý do sự cố.'); return; }
+    if (incident && !reason) { toast('error', 'Nhập lý do sự cố.', dialog.current); return; }
     setPending(true);
     try {
       const body = incident ? { reason } : {};
@@ -40,7 +40,7 @@ export function OngoingActivityAction({ activity, action, enabled, detail = fals
       });
       if (!response.ok) {
         const result = await response.json() as { message?: string };
-        toast('error', result.message ?? 'Không thể thực hiện thao tác.');
+        toast('error', result.message ?? 'Không thể thực hiện thao tác.', dialog.current);
         return;
       }
       dialog.current?.close();
@@ -54,7 +54,7 @@ export function OngoingActivityAction({ activity, action, enabled, detail = fals
         : '/system?view=attendance');
       router.refresh();
     } catch {
-      toast('error', 'Không thể xác nhận kết quả. Vui lòng kiểm tra lại.');
+      toast('error', 'Không thể xác nhận kết quả. Vui lòng kiểm tra lại.', dialog.current);
     } finally {
       setPending(false);
     }
@@ -62,7 +62,7 @@ export function OngoingActivityAction({ activity, action, enabled, detail = fals
 
   return <>
     <button type="button" className={action === 'finalize' ? 'button button-primary' : 'button button-outline'} onClick={() => dialog.current?.showModal()}>{label}</button>
-    <dialog ref={dialog} className="surface face-guide ongoing-activity-dialog" aria-labelledby={titleId}
+    <dialog ref={dialog} id={`${titleId}-dialog`} className="surface face-guide ongoing-activity-dialog" aria-labelledby={titleId}
       onCancel={(event) => { if (pending) event.preventDefault(); }}>
       <h2 id={titleId}>{title}</h2>
       <p>{incident ? `Báo sự cố cho “${activity.name}” sẽ tạm ngừng điểm danh.`

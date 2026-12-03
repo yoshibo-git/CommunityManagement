@@ -45,6 +45,20 @@ type Account = {
 };
 type AccountPage = { items: Account[]; total: number; page: number; pageSize: number };
 
+function accountListParams(role: string, query: string, page = 1) {
+  const params = new URLSearchParams(query);
+  params.set('role', role);
+  params.set('page', String(page));
+  params.sort();
+  return params.toString();
+}
+
+async function fetchAccountPage(params: string, signal: AbortSignal) {
+  const response = await fetch(`/api/backend/users?${params}`, { signal, cache: 'no-store' });
+  if (!response.ok) throw new Error('Accounts unavailable');
+  return await response.json() as AccountPage;
+}
+
 export function AdminAccounts({ activities, creating = false }: { activities: SystemActivity[]; creating?: boolean }) {
   const router = useRouter();
   const [category, setCategory] = useState<keyof typeof categories>('accounts');
@@ -56,6 +70,7 @@ export function AdminAccounts({ activities, creating = false }: { activities: Sy
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
   const [reload, setReload] = useState(0);
+  const firstPages = useRef(new Map<string, AccountPage>());
   const lockDialog = useRef<HTMLDialogElement>(null);
   const [lockTarget, setLockTarget] = useState<Account | null>(null);
   const [detail, setDetail] = useState<Account | null>(null);
@@ -84,15 +99,24 @@ export function AdminAccounts({ activities, creating = false }: { activities: Sy
   useEffect(() => {
     if (creating) return;
     const controller = new AbortController();
+    const cache = firstPages.current;
+    const { signal } = controller;
     const timer = setTimeout(async () => {
       try {
-        const params = new URLSearchParams(query);
-        params.set('role', accountRole);
-        params.set('page', String(page));
-        const response = await fetch(`/api/backend/users?${params}`, { signal: controller.signal, cache: 'no-store' });
-        if (!response.ok) throw new Error('Accounts unavailable');
-        const data = await response.json() as AccountPage;
-        if (!controller.signal.aborted) setResult((previous) =>
+        const params = accountListParams(accountRole, query, page);
+        const data = await fetchAccountPage(params, signal);
+        if (signal.aborted || cache !== firstPages.current) return;
+        if (page === 1 && !query) {
+          cache.set(params, data);
+          for (const { role } of accountTabs) {
+            const key = accountListParams(role, '');
+            if (cache.has(key)) continue;
+            void fetchAccountPage(key, signal).then((prefetched) => {
+              if (!signal.aborted) cache.set(key, prefetched);
+            }).catch(() => {});
+          }
+        }
+        setResult((previous) =>
           page === 1 || !previous ? data : {
             ...data, items: [...previous.items, ...data.items.filter((account) =>
               !previous.items.some((item) => item.id_nguoi_dung === account.id_nguoi_dung))],
@@ -135,13 +159,18 @@ export function AdminAccounts({ activities, creating = false }: { activities: Sy
     }
   }
 
-  function loadPage(next: number, filters = query) {
+  function loadPage(next: number, filters = query, role = accountRole) {
     setLoading(true);
     setFailed(false);
     setQuery(filters);
-    if (next === 1) setResult(null);
+    if (next === 1) setResult(firstPages.current.get(accountListParams(role, filters)) ?? null);
     setPage(next);
     setReload((value) => value + 1);
+  }
+
+  function refreshAccounts() {
+    firstPages.current = new Map();
+    loadPage(1);
   }
 
   const loadFaculties = useCallback(async (signal?: AbortSignal) => {
@@ -241,7 +270,7 @@ export function AdminAccounts({ activities, creating = false }: { activities: Sy
       const data = await response.json().catch(() => null) as { message?: string } | null;
       return data?.message ?? (unlocking ? 'Không thể mở tài khoản.' : 'Không thể khóa tài khoản.');
     }
-    loadPage(1);
+    refreshAccounts();
     toast('success', unlocking ? 'Đã mở tài khoản.' : 'Đã khóa tài khoản.');
     return null;
   }
@@ -254,9 +283,6 @@ export function AdminAccounts({ activities, creating = false }: { activities: Sy
     const [kind, code] = typeof unit === 'string' ? [unit.slice(0, unit.indexOf(':')), unit.slice(unit.indexOf(':') + 1)] : [];
     const faculty = isManager ? (kind === 'faculty' && (code !== detail.id_khoa || detail.id_phong_ban) ? code : undefined) : form.get('faculty');
     const department = isManager ? (kind === 'department' ? code : undefined) : form.get('department');
-    const editsOfficer = detail.vai_tro.ten_vai_tro === 'can_bo_khoa' ||
-      (detail.vai_tro.ten_vai_tro === 'can_bo_chuc_nang' && !!editDepartment);
-    const wasHead = detail.loai_nguoi_dung === 'truong_khoa' || detail.loai_nguoi_dung === 'truong_phong_ctsv';
     try {
       const response = await fetch(`/api/backend/users/${detail.id_nguoi_dung}`, {
         method: 'PATCH', headers: { 'Content-Type': 'application/json' },
@@ -264,7 +290,6 @@ export function AdminAccounts({ activities, creating = false }: { activities: Sy
           name: form.get('name'), email: form.get('email'), phone: String(form.get('phone') ?? '').trim() || null,
           ...(faculty && { faculty }),
           ...(department && department !== detail.id_phong_ban && { department }),
-          ...(editsOfficer && wasHead !== form.has('head') && { head: form.has('head') }),
         }),
       });
       if (!response.ok) {
@@ -274,7 +299,7 @@ export function AdminAccounts({ activities, creating = false }: { activities: Sy
       }
       setDetail(await response.json() as Account);
       setEditing(false);
-      loadPage(1);
+      refreshAccounts();
       toast('success', 'Đã cập nhật thông tin tài khoản.');
     } catch {
       toast('error', 'Không thể kết nối dịch vụ quản lý tài khoản.');
@@ -371,7 +396,7 @@ export function AdminAccounts({ activities, creating = false }: { activities: Sy
           const filters = new URLSearchParams(query);
           filters.delete('faculty');
           filters.delete('department');
-          loadPage(1, filters.toString());
+          loadPage(1, filters.toString(), role);
         }}>{label}</button>
       ))}
     </div>
@@ -406,6 +431,7 @@ export function AdminAccounts({ activities, creating = false }: { activities: Sy
     </div>
 
     {facultyRetry}
+    <div className="accounts-list-content" aria-busy={loading}>
     {result?.items.length ? <>
         <div className="surface workspace-table accounts-table" role="region" aria-label="Danh sách tài khoản" tabIndex={0}>
           <table><caption>Tài khoản hệ thống ({result.total})</caption><thead><tr>
@@ -438,10 +464,11 @@ export function AdminAccounts({ activities, creating = false }: { activities: Sy
           </tr>;
           })}</tbody></table>
         </div>
-      </> : !loading && !failed && <div className="surface workspace-empty"><p>Không tìm thấy tài khoản phù hợp.</p></div>}
+      </> : (result || (!loading && !failed)) && <div className="surface workspace-empty"><p>Không tìm thấy tài khoản phù hợp.</p></div>}
     {hasMore && <div ref={more} className="accounts-scroll-end" />}
-    {loading && <p role="status">Đang tải danh sách tài khoản…</p>}
+    {loading && (!result || page > 1) && <p role="status">Đang tải danh sách tài khoản…</p>}
     {failed && <div className="surface workspace-empty"><p role="alert">Không thể tải danh sách tài khoản.</p><button type="button" className="button button-outline" onClick={() => loadPage(page)}>Thử lại</button></div>}
+    </div>
 
     <AdminActionDialog dialog={lockDialog} title={unlocking ? 'Mở tài khoản' : 'Khóa tài khoản'} message={unlocking
       ? `Mở tài khoản ${lockTarget?.ho_ten ?? ''} (${lockTarget?.ten_dang_nhap ?? ''}) để khôi phục trạng thái trước khi khóa.`
@@ -474,8 +501,6 @@ export function AdminAccounts({ activities, creating = false }: { activities: Sy
               <option value={detail.id_phong_ban}>{detail.phong_ban?.ten_phong_ban ?? detail.id_phong_ban}</option>}
             {departmentOptions}
           </SelectField></label>}
-          {(detail.vai_tro.ten_vai_tro === 'can_bo_khoa' || (detail.vai_tro.ten_vai_tro === 'can_bo_chuc_nang' && !!editDepartment)) &&
-            <label className="account-edit-position"><input type="checkbox" name="head" defaultChecked={detail.loai_nguoi_dung === 'truong_khoa' || detail.loai_nguoi_dung === 'truong_phong_ctsv'} /> Gán chức trách trưởng</label>}
         </fieldset>
         {facultyRetry}
         <div className="face-guide-actions">
