@@ -1,5 +1,7 @@
 'use client';
 
+import { DialogCloseButton } from './dialog-close-button';
+
 import { useEffect, useId, useRef, useState } from 'react';
 import { FaceEnrollment } from './face-enrollment';
 import { PinnedLocationMap } from './location-picker';
@@ -203,13 +205,11 @@ function AttendanceVerification({ student, activityId, sessionId, registered, lo
     </dialog>}
     {enabled && <dialog ref={dialog} className="surface face-guide" aria-labelledby={titleId}>
       <h2 id={titleId}>Điểm danh thất bại</h2>
+      <DialogCloseButton onClose={() => dialog.current?.close()} />
       <ul>
         {!faceVerified && <li>Chưa xác thực Face ID.</li>}
         {!gpsVerified && <li>Chưa xác thực vị trí GPS.</li>}
       </ul>
-      <form method="dialog" className="face-guide-actions">
-        <button type="submit" className="button button-outline">Đóng</button>
-      </form>
     </dialog>}
   </>;
 }

@@ -6,10 +6,11 @@ import { Transform, Type } from 'class-transformer';
 import { AuthRequest, SessionGuard } from '../auth/auth.controller';
 import { AuthService } from '../auth/auth.service';
 import { ActivitiesService } from './activities.service';
-import { activityImageLimit, type ActivityImageUpload } from './activity-image';
+import { activityImageLimit, activityPlanLimit, type ActivityImageUpload } from './activity-image';
 import { SessionConfigurationDto } from '../attendance/attendance-configuration';
 
 const draftUpload = FileFieldsInterceptor([{ name: 'image', maxCount: 1 }, { name: 'plan', maxCount: 1 }, { name: 'letter', maxCount: 1 }], { limits: { fileSize: activityImageLimit, fieldSize: 65536, fields: 1, files: 3, parts: 5 } });
+const spreadsheetUpload = FileFieldsInterceptor([{ name: 'plan', maxCount: 1 }], { limits: { fileSize: activityPlanLimit, fields: 0, files: 1, parts: 2 } });
 type DraftFiles = { image?: ActivityImageUpload[]; plan?: ActivityImageUpload[]; letter?: ActivityImageUpload[] };
 const isMultipart = (request: IncomingMessage) => request.headers['content-type']?.startsWith('multipart/form-data');
 
@@ -76,7 +77,7 @@ export class UpdateDraftDto extends DraftDto {
 }
 class AssigneeQuery {
   @IsOptional() @IsString() @MaxLength(100) search?: string;
-  @IsOptional() @IsIn(['staff']) role?: 'staff';
+  @IsOptional() @IsIn(['staff', 'leader']) role?: 'staff' | 'leader';
 }
 class CancelActivityDto { @IsString() @Matches(/\S/) @MaxLength(1000) reason!: string; }
 class ReviewDecisionDto {
@@ -89,6 +90,11 @@ export class ActivitiesController {
   constructor(private readonly activities: ActivitiesService, private readonly auth: AuthService) {}
   @Get('scope-options') @UseGuards(SessionGuard) @Header('Cache-Control', 'no-store')
   scopeOptions(@Req() request: AuthRequest) { return this.activities.scopeOptions(request.principal); }
+  @Post('spreadsheet') @UseGuards(SessionGuard) @UseInterceptors(spreadsheetUpload) @Header('Cache-Control', 'no-store')
+  spreadsheet(@Req() request: AuthRequest, @Query('preview') preview?: string, @UploadedFiles() files?: DraftFiles) {
+    this.auth.assertOrigin(request, 'multipart/form-data');
+    return this.activities.readSpreadsheet(request.principal, files?.plan?.[0], preview === '1');
+  }
   @Get('reviews') @UseGuards(SessionGuard) @Header('Cache-Control', 'no-store')
   reviews(@Req() request: AuthRequest) { return this.activities.reviews(request.principal); }
   @Get('reviews/:reviewId') @UseGuards(SessionGuard) @Header('Cache-Control', 'no-store')

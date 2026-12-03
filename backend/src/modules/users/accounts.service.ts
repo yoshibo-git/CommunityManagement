@@ -15,11 +15,12 @@ const accountSelect = {
 } satisfies Prisma.nguoi_dungSelect;
 const pageSize = 10;
 const accountStatusLabels = { active: 'dang hoat dong', pending_activation: 'cho kich hoat', pending_faceio: 'cho dang ky khuon mat', locked: 'da khoa' };
-const headType = (role: string) => role === 'can_bo_khoa' ? 'truong_khoa' : role === 'can_bo_chuc_nang' ? 'truong_phong_ctsv' : null;
+const headType = (role: string) => role === 'can_bo_khoa' ? 'truong_khoa' : role === 'can_bo_chuc_nang' ? 'truong_phong' : null;
 const leadershipTypes = {
   can_bo_khoa: ['truong_khoa', 'pho_khoa'],
-  can_bo_chuc_nang: ['truong_phong_ctsv', 'pho_phong_ctsv'],
+  can_bo_chuc_nang: ['truong_phong', 'pho_phong'],
 };
+const positionCodes = (type: string) => type === 'truong_phong' || type === 'pho_phong' ? [type, `${type}_ctsv`] : [type];
 const leadershipSelect = { id_nguoi_dung: true, ten_dang_nhap: true, ho_ten: true, loai_nguoi_dung: true, trang_thai: true } as const;
 
 function leadershipScope(role: 'can_bo_khoa' | 'can_bo_chuc_nang', code: string) {
@@ -35,9 +36,11 @@ async function lockLeadership(tx: Prisma.TransactionClient) {
 }
 
 async function assertNoPendingReviews(tx: Prisma.TransactionClient, role: keyof typeof leadershipTypes, code: string) {
+  if (role === 'can_bo_chuc_nang' && code !== 'CTSV') return;
   const pending = await tx.yeu_cau_duyet_hoat_dong.findFirst({
     where: { trang_thai: 'pending', hoat_dong: role === 'can_bo_khoa'
-      ? { pham_vi: 'khoa', id_khoa: code } : { pham_vi: { in: ['khoa_hoc', 'toan_truong'] } } },
+      ? { pham_vi: { in: ['khoa', 'khoa_hoc'] }, id_khoa: code }
+      : { OR: [{ pham_vi: 'toan_truong' }, { pham_vi: 'khoa_hoc', id_khoa: null }] } },
     select: { id_yeu_cau_duyet: true },
   });
   if (pending) throw new ConflictException('Vui lòng xử lý hết hồ sơ đang chờ xét duyệt trước khi thay người giữ chức trách.');
@@ -45,14 +48,14 @@ async function assertNoPendingReviews(tx: Prisma.TransactionClient, role: keyof 
 
 async function assertPositionVacant(tx: Prisma.TransactionClient, role: keyof typeof leadershipTypes, code: string, position: string, except?: number) {
   const current = await tx.nguoi_dung.findFirst({
-    where: { ...leadershipScope(role, code), loai_nguoi_dung: position, ...(except && { id_nguoi_dung: { not: except } }) },
+    where: { ...leadershipScope(role, code), loai_nguoi_dung: { in: positionCodes(position) }, ...(except && { id_nguoi_dung: { not: except } }) },
     select: { id_nguoi_dung: true },
   });
   if (current) throw new ConflictException('Chức trách đã có người giữ. Vui lòng cập nhật trong danh mục Phòng ban.');
 }
 
 function leadershipDetails(officers: Prisma.nguoi_dungGetPayload<{ select: typeof leadershipSelect }>[], types: string[]) {
-  const holders = (type: string) => officers.filter(({ loai_nguoi_dung }) => loai_nguoi_dung === type);
+  const holders = (type: string) => officers.filter(({ loai_nguoi_dung }) => positionCodes(type).includes(loai_nguoi_dung ?? ''));
   const heads = holders(types[0]);
   const deputies = holders(types[1]);
   return {
@@ -98,7 +101,7 @@ export class AccountsService {
       this.prisma.phong_ban.findMany({
         orderBy: { ten_phong_ban: 'asc' },
         select: { id_phong_ban: true, ten_phong_ban: true, nguoi_dung: {
-          where: { vai_tro: { ten_vai_tro: 'can_bo_chuc_nang' }, OR: [{ trang_thai: 'active' }, { loai_nguoi_dung: { in: leadershipTypes.can_bo_chuc_nang } }] },
+          where: { vai_tro: { ten_vai_tro: 'can_bo_chuc_nang' }, OR: [{ trang_thai: 'active' }, { loai_nguoi_dung: { in: leadershipTypes.can_bo_chuc_nang.flatMap(positionCodes) } }] },
           orderBy: [{ ho_ten: 'asc' }, { id_nguoi_dung: 'asc' }],
           select: leadershipSelect,
         } },
@@ -177,28 +180,32 @@ export class AccountsService {
         }
       }
       const scope = leadershipScope(role, unitCode);
+      const heldTypes = types.flatMap(positionCodes);
       const ids = [headId, deputyId].filter((id): id is number => id !== null);
-      const holders = await tx.nguoi_dung.findMany({ where: { ...scope, loai_nguoi_dung: { in: types } }, select: leadershipSelect });
-      if (holders.some(({ id_nguoi_dung, loai_nguoi_dung }) => id_nguoi_dung !== (loai_nguoi_dung === types[0] ? headId : deputyId))) {
+      const holders = await tx.nguoi_dung.findMany({ where: { ...scope, loai_nguoi_dung: { in: heldTypes } }, select: leadershipSelect });
+      if (holders.some(({ id_nguoi_dung, loai_nguoi_dung }) => id_nguoi_dung !== (positionCodes(types[0]).includes(loai_nguoi_dung ?? '') ? headId : deputyId))) {
         await assertNoPendingReviews(tx, role, unitCode);
       }
       for (const id of ids) {
         await tx.$queryRaw`SELECT id_nguoi_dung FROM nguoi_dung WHERE id_nguoi_dung = ${id} FOR UPDATE`;
         const candidate = await tx.nguoi_dung.findFirst({ where: { ...scope, id_nguoi_dung: id }, select: leadershipSelect });
         if (!candidate || (candidate.trang_thai !== 'active' &&
-          candidate.loai_nguoi_dung !== (id === headId ? types[0] : types[1]))) {
+          !positionCodes(id === headId ? types[0] : types[1]).includes(candidate.loai_nguoi_dung ?? ''))) {
           throw new BadRequestException('Chọn cán bộ đang hoạt động và thuộc đúng đơn vị.');
         }
       }
       await tx.nguoi_dung.updateMany({
-        where: { ...scope, loai_nguoi_dung: { in: types }, id_nguoi_dung: { notIn: ids } },
+        where: { ...scope, loai_nguoi_dung: { in: heldTypes }, id_nguoi_dung: { notIn: ids } },
         data: { loai_nguoi_dung: 'staff' },
       });
       for (const [index, id] of [headId, deputyId].entries()) {
-        if (id !== null) await tx.nguoi_dung.update({ where: { id_nguoi_dung: id }, data: { loai_nguoi_dung: types[index] } });
+        if (id !== null && !holders.some((holder) => holder.id_nguoi_dung === id &&
+          positionCodes(types[index]).includes(holder.loai_nguoi_dung ?? ''))) {
+          await tx.nguoi_dung.update({ where: { id_nguoi_dung: id }, data: { loai_nguoi_dung: types[index] } });
+        }
       }
       const officers = await tx.nguoi_dung.findMany({
-        where: { ...scope, OR: [{ trang_thai: 'active' }, { loai_nguoi_dung: { in: types } }] },
+        where: { ...scope, OR: [{ trang_thai: 'active' }, { loai_nguoi_dung: { in: heldTypes } }] },
         orderBy: [{ ho_ten: 'asc' }, { id_nguoi_dung: 'asc' }], select: leadershipSelect,
       });
       if (name !== undefined || nextCode !== unitCode) {
@@ -271,7 +278,7 @@ export class AccountsService {
           const cohortId = cohortName ? cohortIds.get(cohortName) : null;
           if (cohortId === undefined) throw new ServiceUnavailableException();
           const type = student ? 'student' : position === 'head' ? chief :
-            position === 'deputy' ? (roleCode === 'can_bo_khoa' ? 'pho_khoa' : 'pho_phong_ctsv') : 'staff';
+            position === 'deputy' ? (roleCode === 'can_bo_khoa' ? 'pho_khoa' : 'pho_phong') : 'staff';
           if (position && type) {
             if (roleCode === 'can_bo_khoa' && faculty) await assertPositionVacant(tx, roleCode, faculty.id_khoa, type);
             if (roleCode === 'can_bo_chuc_nang' && department) await assertPositionVacant(tx, roleCode, department.id_phong_ban, type);
@@ -447,11 +454,11 @@ export class AccountsService {
           throw new BadRequestException('Chỉ chọn một đơn vị cho tài khoản Quản lý.');
         }
         const departmentId = department?.id_phong_ban ?? account.id_phong_ban;
-        if (body.head && chief === 'truong_phong_ctsv' && !departmentId) {
+        if (body.head && role === 'can_bo_chuc_nang' && !departmentId) {
           throw new BadRequestException('Chọn đơn vị công tác cho cán bộ chức năng.');
         }
         const movesDepartment = departmentId !== account.id_phong_ban &&
-          (account.loai_nguoi_dung === 'truong_phong_ctsv' || account.loai_nguoi_dung === 'pho_phong_ctsv');
+          leadershipTypes.can_bo_chuc_nang.flatMap(positionCodes).includes(account.loai_nguoi_dung ?? '');
         if (body.head !== undefined && (!chief || (chief === 'truong_khoa' && !faculty?.id_khoa && !account.id_khoa))) {
           throw new BadRequestException('Chọn khoa và chức trách phù hợp với tài khoản.');
         }
@@ -460,7 +467,7 @@ export class AccountsService {
           const types = leadershipTypes[role];
           const oldCode = role === 'can_bo_khoa' ? account.id_khoa : account.id_phong_ban;
           const newCode = role === 'can_bo_khoa' ? (faculty?.id_khoa ?? oldCode) : departmentId;
-          if (oldCode && types.includes(account.loai_nguoi_dung ?? '') && (oldCode !== newCode || nextType !== account.loai_nguoi_dung)) {
+          if (oldCode && types.flatMap(positionCodes).includes(account.loai_nguoi_dung ?? '') && (oldCode !== newCode || nextType !== account.loai_nguoi_dung)) {
             await assertNoPendingReviews(tx, role, oldCode);
           }
           if (newCode && nextType && types.includes(nextType) && (oldCode !== newCode || nextType !== account.loai_nguoi_dung)) {

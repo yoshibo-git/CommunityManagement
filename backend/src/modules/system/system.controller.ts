@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Header, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { IsOptional, IsString, Matches, MaxLength, ValidateIf } from 'class-validator';
 import { AuthRequest, SessionGuard } from '../auth/auth.controller';
 import { AuthService } from '../auth/auth.service';
@@ -24,6 +24,10 @@ export class SystemController {
   @Get('system/workspace') @UseGuards(SessionGuard)
   read(@Req() request: AuthRequest, @Query('includeAccounts') includeAccounts?: string) {
     return this.workspace.read(request.principal, includeAccounts !== 'false');
+  }
+  @Get('system/officer/assignments') @UseGuards(SessionGuard) @Header('Cache-Control', 'no-store')
+  officerAssignments(@Req() request: AuthRequest) {
+    return this.workspace.officerAssignments(request.principal);
   }
   @Patch('users/me') @UseGuards(SessionGuard)
   updateProfile(@Req() request: AuthRequest, @Body() body: UpdateProfileDto) {

@@ -1,5 +1,7 @@
 'use client';
 
+import { DialogCloseButton } from './dialog-close-button';
+
 import { useEffect, useRef, useState } from 'react';
 import { useToast } from './toast';
 import { AdminActionDialog } from './admin-action-dialog';
@@ -148,6 +150,7 @@ export function AdminDepartments({ onChanged }: { onChanged: () => Promise<void>
     <dialog ref={dialog} id="department-details" className="surface face-guide department-dialog" aria-labelledby="department-details-title"
       onCancel={(event) => { if (saving) event.preventDefault(); }} onClose={() => { setSelected(null); setCreating(false); }}>
       <h2 id="department-details-title">{creating ? 'Tạo đơn vị' : 'Thông tin đơn vị'}</h2>
+      <DialogCloseButton disabled={saving} onClose={() => dialog.current?.close()} />
       {(creating || selected) && <form className="department-grid" aria-busy={saving} onSubmit={(event) => {
         event.preventDefault();
         void save(event.currentTarget);
@@ -174,7 +177,6 @@ export function AdminDepartments({ onChanged }: { onChanged: () => Promise<void>
         })}
         <div className="face-guide-actions">
           <button type="submit" className="button button-primary" disabled={saving}>{saving ? 'Đang lưu…' : creating ? 'Tạo đơn vị' : 'Lưu'}</button>
-          <button type="button" className="button button-outline" disabled={saving} onClick={() => dialog.current?.close()}>Đóng</button>
         </div>
       </form>}
     </dialog>

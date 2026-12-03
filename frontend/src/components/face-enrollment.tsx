@@ -1,5 +1,7 @@
 'use client';
 
+import { DialogCloseButton } from './dialog-close-button';
+
 import { useEffect, useRef, useState } from 'react';
 import { useToast } from './toast';
 
@@ -164,13 +166,14 @@ export function FaceEnrollment(props: {
 
   return <div className={attendance ? 'face-scan' : 'auth-card surface face-scan'}>
     {attendance ? <h2>Xác thực khuôn mặt</h2> : <h1>{enrolling ? 'Đăng ký khuôn mặt' : 'Xác thực khuôn mặt'}</h1>}
+    {attendance && <DialogCloseButton disabled={pending} onClose={onCancel} />}
     <p id="face-scan-guide">Cấp quyền camera khi được hỏi. Chọn nơi đủ sáng, nhìn thẳng và đặt khuôn mặt vào giữa khung.{enrolling && ' Hệ thống lưu mẫu mã hóa sau khi đăng ký.'}</p>
     <div className="face-guide-preview" hidden={camera !== 'ready' || expired}>
       <video ref={video} muted playsInline aria-label="Hình ảnh xem trước từ camera" aria-describedby="face-scan-guide" />
     </div>
     {camera === 'loading' && !expired && <p role="status">Đang chờ quyền truy cập camera…</p>}
     <div className="face-guide-actions">
-      <button className="button button-outline" type="button" disabled={pending} onClick={onCancel}>{attendance ? 'Đóng' : 'Quay về đăng nhập'}</button>
+      {!attendance && <button className="button button-outline" type="button" disabled={pending} onClick={onCancel}>Quay về đăng nhập</button>}
       {!expired && (camera === 'ready'
         ? <button className="button button-primary" type="button" disabled={pending} onClick={() => void capture()}>{pending ? 'Đang xử lý…' : enrolling ? 'Chụp và đăng ký' : 'Chụp và xác thực'}</button>
         : <button className="button button-primary" type="button" disabled={camera === 'loading'} onClick={() => {

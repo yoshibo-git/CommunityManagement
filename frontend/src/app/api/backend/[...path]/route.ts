@@ -10,6 +10,7 @@ const routes = new Map([
   ['POST:auth/logout', 'auth/logout'], ['GET:posts/public', 'posts/public'], ['GET:activities', 'activities'],
   ['GET:notifications', 'notifications'], ['POST:notifications/read-all', 'notifications/read-all'],
   ['POST:activities', 'activities'],
+  ['POST:activities/spreadsheet', 'activities/spreadsheet'],
   ['GET:users', 'users'], ['GET:users/faculties', 'users/faculties'], ['POST:users', 'users'],
   ['GET:users/departments', 'users/departments'], ['POST:users/departments', 'users/departments'], ['DELETE:users/departments', 'users/departments'], ['PATCH:users/departments', 'users/departments'], ['PATCH:users/faculties', 'users/faculties'],
   ['GET:users/departments/options', 'users/departments/options'],
@@ -79,14 +80,15 @@ async function forward(request: NextRequest, context: { params: Promise<{ path: 
     url.search = request.nextUrl.search;
     let body: BodyInit | undefined;
     const importAccounts = target.startsWith('users/import/');
+    const uploadSpreadsheet = target === 'activities/spreadsheet';
     const uploadActivity = ['PATCH', 'POST'].includes(request.method) && /^activities(?:\/[1-9]\d*)?$/.test(target) &&
       headers.get('content-type')?.startsWith('multipart/form-data');
-    if (uploadActivity || importAccounts || target === 'auth/face/enroll' || target === 'auth/login/face' || ((testAttendance || studentAttendance) && target.endsWith('/face'))) {
+    if (uploadActivity || uploadSpreadsheet || importAccounts || target === 'auth/face/enroll' || target === 'auth/login/face' || ((testAttendance || studentAttendance) && target.endsWith('/face'))) {
       const authorization = request.headers.get('authorization');
       if (authorization) headers.set('authorization', authorization);
-      const upload = await readUploadBody(request, (uploadActivity ? 15 : importAccounts ? accountImportMaxMiB : 2) * 1024 * 1024 +
+      const upload = await readUploadBody(request, (uploadActivity ? 15 : uploadSpreadsheet ? 5 : importAccounts ? accountImportMaxMiB : 2) * 1024 * 1024 +
         (uploadActivity ? 73728 : 8192) + (importAccounts ? 512 * 1024 : 0));
-      if (!upload) return Response.json({ message: uploadActivity || importAccounts ? 'Tệp vượt quá dung lượng cho phép.' : 'Ảnh vượt quá dung lượng cho phép.' }, { status: 413 });
+      if (!upload) return Response.json({ message: uploadActivity || uploadSpreadsheet || importAccounts ? 'Tệp vượt quá dung lượng cho phép.' : 'Ảnh vượt quá dung lượng cho phép.' }, { status: 413 });
       body = upload;
     } else if (['POST', 'PATCH'].includes(request.method) || (request.method === 'DELETE' && target === 'users/departments')) {
       body = await request.text();

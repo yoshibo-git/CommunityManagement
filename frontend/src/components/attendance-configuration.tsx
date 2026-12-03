@@ -1,5 +1,7 @@
 'use client';
 
+import { DialogCloseButton } from './dialog-close-button';
+
 import { useEffect, useId, useRef, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import Image from 'next/image';
@@ -41,10 +43,8 @@ export function AttendanceSessionDetails({ sessions }: { sessions: SystemActivit
     <button type="button" className="button button-outline" onClick={() => dialog.current?.showModal()}>Xem chi tiết</button>
     <dialog ref={dialog} className="surface face-guide" aria-labelledby={titleId}>
       <h2 id={titleId}>Chi tiết phiên điểm danh</h2>
+      <DialogCloseButton onClose={() => dialog.current?.close()} />
       <AttendanceSessionSchedule sessions={sessions} />
-      <form method="dialog" className="face-guide-actions">
-        <button type="submit" className="button button-outline">Đóng</button>
-      </form>
     </dialog>
   </>;
 }
@@ -220,7 +220,7 @@ export function AttendanceConfiguration({ activity, serverTime }: { activity: Sy
       <dialog ref={projection} className="surface face-guide activity-lightbox" aria-labelledby={projectionTitleId}>
         <div className="activity-lightbox-header">
           <h2 id={projectionTitleId}>Mã QR điểm danh · {sessionLabel}</h2>
-          <button type="button" className="button button-outline" onClick={() => projection.current?.close()}>Đóng</button>
+          <DialogCloseButton onClose={() => projection.current?.close()} />
         </div>
         <div className="attendance-qr-preview">
           <p role="timer"><strong>{countdownText}</strong></p>

@@ -1,5 +1,7 @@
 'use client';
 
+import { DialogCloseButton } from './dialog-close-button';
+
 import { useId, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { automaticActivityCompletion, type SystemActivity } from '@/lib/workspace';
@@ -65,6 +67,7 @@ export function OngoingActivityAction({ activity, action, enabled, detail = fals
     <dialog ref={dialog} id={`${titleId}-dialog`} className="surface face-guide ongoing-activity-dialog" aria-labelledby={titleId}
       onCancel={(event) => { if (pending) event.preventDefault(); }}>
       <h2 id={titleId}>{title}</h2>
+      <DialogCloseButton disabled={pending} onClose={() => dialog.current?.close()} />
       <p>{incident ? `Báo sự cố cho “${activity.name}” sẽ tạm ngừng điểm danh.`
         : action === 'resume' ? `“${activity.name}” sẽ tiếp tục diễn ra.`
           : action === 'close-incident' ? `“${activity.name}” sẽ chuyển sang Kết thúc do sự cố.`
@@ -76,7 +79,6 @@ export function OngoingActivityAction({ activity, action, enabled, detail = fals
           {incident && <label className="field">Lý do sự cố<textarea name="reason" required maxLength={1000} /></label>}
         </fieldset>
         <div className="face-guide-actions">
-          <button type="button" className="button button-outline" disabled={pending} onClick={() => dialog.current?.close()}>Đóng</button>
           <button type="submit" className="button button-primary" disabled={pending}>{pending ? 'Đang xử lý…' : 'Xác nhận'}</button>
         </div>
       </form>

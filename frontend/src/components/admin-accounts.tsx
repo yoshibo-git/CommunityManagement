@@ -1,5 +1,7 @@
 'use client';
 
+import { DialogCloseButton } from './dialog-close-button';
+
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -476,6 +478,7 @@ export function AdminAccounts({ activities, creating = false }: { activities: Sy
     } onConfirm={changeAccountLock} />
     <dialog ref={dialog} className="surface account-detail-dialog" aria-labelledby="account-detail-title" onCancel={(event) => { if (saving) event.preventDefault(); }}>
       <h2 id="account-detail-title">{editing ? 'Chỉnh sửa tài khoản' : 'Chi tiết tài khoản'}</h2>
+      {!editing && <DialogCloseButton onClose={() => dialog.current?.close()} />}
       {detail && editing ? <form onSubmit={(event) => { event.preventDefault(); void saveAccount(new FormData(event.currentTarget)); }}>
         <fieldset className="account-form-grid" disabled={saving}>
           <label className="field">Họ và tên<input name="name" defaultValue={detail.ho_ten} maxLength={150} required /></label>
@@ -520,7 +523,6 @@ export function AdminAccounts({ activities, creating = false }: { activities: Sy
         <div><dt>Trạng thái</dt><dd><span className="status-label" data-status={detail.trang_thai}>{statuses[detail.trang_thai] ?? 'Chưa xác định'}</span></dd></div>
       </dl>}
       {!editing && <form method="dialog" className="face-guide-actions">
-        <button type="submit" className="button button-outline">Đóng</button>
         {detail && <button type="button" className="button button-primary" onClick={() => {
           setEditFaculty(detail.id_khoa ?? '');
           setEditDepartment(detail.id_phong_ban ?? '');

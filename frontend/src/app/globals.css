@@ -181,6 +181,12 @@ button, a, input, textarea { transition: background-color 150ms, border-color 15
 .face-scan > .form-error, .profile-card form > .form-error { color: var(--color-danger); }
 .face-guide { width: min(calc(100% - 32px), 480px); padding: 24px; }
 .face-guide::backdrop { background: rgb(15 23 42 / 55%); }
+.dialog-close-button { position: absolute; inset-block-start: 12px; inset-inline-end: 12px; color: var(--color-danger); }
+.dialog-close-button:hover { color: var(--color-danger); background: color-mix(in srgb, var(--color-danger) 9%, transparent); }
+dialog:has(> .dialog-close-button) > h2,
+dialog .activity-lightbox-header:has(> .dialog-close-button),
+dialog .activity-detail-section-heading:has(> .dialog-close-button),
+dialog .face-scan:has(> .dialog-close-button) > h2 { padding-inline-end: 44px; }
 .face-guide-preview { position: relative; overflow: hidden; border-radius: 12px; }
 .face-guide-preview video { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; transform: scaleX(-1); }
 .face-guide-preview::after { content: ''; position: absolute; inset: 10% 28%; border: 3px solid white; border-radius: 50%; box-shadow: 0 0 0 100vmax rgb(15 23 42 / 32%); pointer-events: none; }
@@ -363,12 +369,12 @@ legend { font-size: 1.25rem; font-weight: 600; padding: 0; float: left; width: 1
 .account-create-grid > .activity-detail > form { flex: 1; }
 .account-create-grid > .activity-detail > form > .face-guide-actions { margin-top: auto; padding-top: 16px; }
 .account-import .workspace-table { flex: 1; max-height: min(40dvh, 320px); overflow: auto; margin-top: 16px; padding: 0; }
+.account-import .activity-plan-upload + .field-hint { margin-top: 8px; }
 .account-import .workspace-table table { min-width: 480px; }
 .account-import .workspace-table th { position: sticky; top: 0; z-index: 1; }
 .account-import .workspace-table td { overflow-wrap: anywhere; }
 .account-import tr[data-selected] > td { background: var(--color-primary-50); }
 .account-import-edits { max-height: min(30dvh, 200px); overflow-y: auto; }
-.account-import-guide-heading { margin-bottom: 16px; }
 .activity-detail-grid > .activity-detail { max-width: none; padding-block-start: 12px; }
 .attendance-configuration-grid { align-items: stretch; }
 .attendance-configuration-grid > .activity-detail,
@@ -409,6 +415,10 @@ legend { font-size: 1.25rem; font-weight: 600; padding: 0; float: left; width: 1
 .activity-file-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .activity-plan-upload .activity-file-actions > .button { width: 44px; padding: 0; }
 .activity-file-actions .icon { flex-shrink: 0; width: 18px; height: 18px; }
+.activity-spreadsheet-dialog { width: min(calc(100% - 32px), 900px); max-height: 85dvh; overflow: auto; }
+.activity-spreadsheet-dialog .activity-detail-section-heading { overflow-wrap: anywhere; }
+.activity-spreadsheet-sheet { display: grid; gap: 8px; margin-top: 16px; min-width: 0; }
+.activity-spreadsheet-sheet td { min-width: 80px; max-width: 400px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .template-download { gap: 8px; }
 .template-download .icon { flex-shrink: 0; width: 18px; height: 18px; }
 .activity-editor .activity-documents { margin-top: 16px; padding-top: 24px; }

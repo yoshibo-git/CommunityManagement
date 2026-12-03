@@ -27,9 +27,15 @@ export type WorkspaceData = {
 };
 
 export const isStudentRole = (role: WorkspaceData['user']['role']) => role === 'user' || role === 'sinh_vien';
+export const isOfficerRole = (role: WorkspaceData['user']['role']) => role === 'can_bo_khoa' || role === 'can_bo_chuc_nang';
+export const officerWorkspaceUrl = '/system?view=officer';
+export const officerReviewsUrl = `${officerWorkspaceUrl}&section=reviews`;
 export const isReviewOfficer = (user: WorkspaceData['user']) =>
   (user.role === 'can_bo_khoa' && !!user.facultyId && (user.type === 'truong_khoa' || user.type === 'pho_khoa')) ||
-  (user.role === 'can_bo_chuc_nang' && !!user.departmentId && (user.type === 'truong_phong_ctsv' || user.type === 'pho_phong_ctsv'));
+  (user.role === 'can_bo_chuc_nang' && user.departmentId === 'CTSV' && (user.type === 'truong_phong' || user.type === 'pho_phong'));
+
+export const canAccessDepartmentReviewHistory = (user: WorkspaceData['user']) =>
+  user.role === 'can_bo_chuc_nang' && user.departmentId !== 'CTSV';
 
 export const workspaceViews = {
   accounts: 'Danh mục',

@@ -1,10 +1,10 @@
-import { isReviewOfficer, isStudentRole } from '@/lib/workspace';
+import { isOfficerRole, isReviewOfficer, isStudentRole, officerWorkspaceUrl } from '@/lib/workspace';
 import { notFound, redirect } from 'next/navigation';
 import { UserWorkspace } from '@/components/user-workspace';
 import { backendUrl, sessionHeaders } from '@/lib/backend';
 import { canRegisterForActivity, canRegisterLate, isStaffAttendanceActivity, userActivityGroup, workspaceViews, type WorkspaceData, type WorkspaceView } from '@/lib/workspace';
 import { ActivityEditor } from '@/components/activity-editor';
-import { ActivityReviews } from '@/components/activity-reviews';
+import { OfficerWorkspace } from '@/components/officer-workspace';
 import { AdminAccounts } from '@/components/admin-accounts';
 
 export const dynamic = 'force-dynamic';
@@ -13,6 +13,18 @@ export const metadata = { title: 'Hệ thống', robots: { index: false, follow:
 export default async function SystemPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const headers = await sessionHeaders();
   if (!headers.Cookie) redirect('/login');
+  const query = await searchParams;
+  if (query.view === 'officer' || query.view === 'reviews' || query.review !== undefined) {
+    const session = await fetch(backendUrl('auth/session'), {
+      headers, cache: 'no-store', signal: AbortSignal.timeout(10000),
+    }).catch(() => null);
+    if (session?.status === 401) redirect('/login');
+    if (!session?.ok) return <div className="container not-found"><h1>Không thể tải dữ liệu</h1><p role="alert">Dịch vụ tạm thời không khả dụng.</p></div>;
+    const user = await session.json() as WorkspaceData['user'];
+    if (isOfficerRole(user.role)) return <OfficerWorkspace user={user} query={query} headers={headers} />;
+    if (user.role === 'staff' && query.view !== 'officer') redirect('/system?view=activities');
+    notFound();
+  }
   let response: Response;
   const workspaceUrl = backendUrl('system/workspace');
   workspaceUrl.searchParams.set('includeAccounts', 'false');
@@ -21,17 +33,8 @@ export default async function SystemPage({ searchParams }: { searchParams: Promi
   if (response.status === 401) redirect('/login');
   if (!response.ok) return <div className="container not-found"><h1>Không thể tải dữ liệu</h1><p role="alert">Dịch vụ tạm thời không khả dụng.</p></div>;
   const data = await response.json() as WorkspaceData;
-  const query = await searchParams;
-  const officer = isReviewOfficer(data.user);
-  if (query.review !== undefined || query.view === 'reviews' || (officer && query.view !== 'profile')) {
-    if (data.user.role === 'staff') redirect('/system?view=activities');
-    if (!officer) notFound();
-    const reviewId = query.review === undefined ? null : Number(query.review);
-    if (reviewId !== null && (typeof query.review !== 'string' || !/^[1-9]\d*$/.test(query.review) || reviewId > 4294967295)) notFound();
-    const tab = query.tab === 'completion' || query.tab === 'history' ? query.tab : 'publication';
-    return <ActivityReviews key={reviewId ?? tab} officer={officer} reviewId={reviewId} tab={tab} activities={officer && (data.user.type === 'truong_khoa' || (data.user.type === 'truong_phong_ctsv' && data.user.departmentId === 'CTSV'))
-      ? data.activities.filter(({ status }) => status === (tab === 'history' ? 'completed' : 'pending_completed')) : null} />;
-  }
+  if (isOfficerRole(data.user.role) && (query.view === undefined || query.view === 'tasks')) redirect(officerWorkspaceUrl);
+  if (isReviewOfficer(data.user) && query.view !== 'profile') redirect(officerWorkspaceUrl);
   if (query.editor !== undefined) {
     if (data.user.role !== 'staff' || typeof query.editor !== 'string' || (query.editor !== 'new' && !/^[1-9]\d*$/.test(query.editor))) notFound();
     const id = query.editor === 'new' ? null : Number(query.editor);

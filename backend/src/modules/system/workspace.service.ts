@@ -1,5 +1,5 @@
-import { canFinalizeActivity, studentActivityScope } from '../activities/activity-scope';
-import { Injectable } from '@nestjs/common';
+import { canFinalizeActivity, needsActivityReview, studentActivityScope } from '../activities/activity-scope';
+import { ForbiddenException, Injectable } from '@nestjs/common';
 import { activityImageUrl } from '../activities/activity-image';
 import { PrismaService } from '../../prisma/prisma.service';
 import { lateRegistrationTestingEnabled } from '../../common/registration-deadline';
@@ -9,6 +9,41 @@ import { sessionConfigurationRevision } from '../attendance/attendance.service';
 @Injectable()
 export class WorkspaceService {
   constructor(private readonly prisma: PrismaService, private readonly auth: AuthService) {}
+
+  async officerAssignments(user: Principal) {
+    if (user.role !== 'can_bo_khoa' && user.role !== 'can_bo_chuc_nang') throw new ForbiddenException();
+    const activities = await this.prisma.hoat_dong.findMany({
+      where: {
+        trang_thai: { not: 'draft' },
+        chi_tiet_hoat_dong: { phan_cong_nhiem_vu: { some: { id_nguoi_dung: user.id } } },
+      },
+      orderBy: [{ chi_tiet_hoat_dong: { thoi_gian_bat_dau: 'desc' } }, { id_hoat_dong: 'desc' }],
+      select: {
+        id_hoat_dong: true, ten_hoat_dong: true, trang_thai: true,
+        chi_tiet_hoat_dong: { select: {
+          thoi_gian_bat_dau: true, thoi_gian_ket_thuc: true, dia_diem: true,
+          phan_cong_nhiem_vu: {
+            where: { id_nguoi_dung: user.id },
+            orderBy: { id_phan_cong: 'asc' },
+            select: {
+              id_phan_cong: true, ten_nhiem_vu: true, mo_ta_nhiem_vu: true, loai_nhiem_vu: true,
+              trang_thai: true, thoi_gian_bat_dau: true, thoi_gian_ket_thuc: true,
+            },
+          },
+        } },
+      },
+    });
+    return activities.map(({ id_hoat_dong, ten_hoat_dong, trang_thai, chi_tiet_hoat_dong: detail }) => ({
+      id: id_hoat_dong, name: ten_hoat_dong, status: trang_thai,
+      startAt: detail?.thoi_gian_bat_dau ?? null, endAt: detail?.thoi_gian_ket_thuc ?? null,
+      location: detail?.dia_diem ?? null,
+      tasks: detail?.phan_cong_nhiem_vu.map((task) => ({
+        id: task.id_phan_cong, name: task.ten_nhiem_vu, description: task.mo_ta_nhiem_vu,
+        type: task.loai_nhiem_vu, status: task.trang_thai,
+        startAt: task.thoi_gian_bat_dau, endAt: task.thoi_gian_ket_thuc,
+      })) ?? [],
+    }));
+  }
 
   async updatePhone(user: Principal, phone: string | null) {
     return this.prisma.runInTransaction(async (tx) => {
@@ -67,7 +102,7 @@ export class WorkspaceService {
       orderBy: [{ chi_tiet_hoat_dong: { thoi_gian_bat_dau: 'desc' } }, { id_hoat_dong: 'desc' }],
       select: {
         id_hoat_dong: true, id_nguoi_tao: true, ten_hoat_dong: true, mo_ta: true, trang_thai: true, gioi_han_dang_ky: true, diem_hoat_dong: true, hinh_anh: true,
-        id_de_xuat: true, id_don_vi: true,
+        id_de_xuat: true, id_don_vi: true, pham_vi: true,
         yeu_cau_duyet_hoat_dong: { orderBy: { lan_gui: 'desc' }, take: 1, select: {
           id_yeu_cau_duyet: true, trang_thai: true, ly_do_tu_choi: true, lan_gui: true, thoi_gian_gui: true,
         } },
@@ -112,7 +147,7 @@ export class WorkspaceService {
           reviewStatus: row.yeu_cau_duyet_hoat_dong[0]?.trang_thai ?? null,
           reviewId: row.yeu_cau_duyet_hoat_dong[0]?.id_yeu_cau_duyet ?? null,
           reviewReason: row.yeu_cau_duyet_hoat_dong[0]?.ly_do_tu_choi ?? null,
-          external: row.id_de_xuat !== null || row.id_don_vi !== null,
+          external: !needsActivityReview(row),
         }),
         startAt: row.chi_tiet_hoat_dong?.thoi_gian_bat_dau.toISOString() ?? null,
         endAt: row.chi_tiet_hoat_dong?.thoi_gian_ket_thuc.toISOString() ?? null,
