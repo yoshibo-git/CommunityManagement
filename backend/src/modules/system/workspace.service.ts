@@ -100,7 +100,8 @@ export class WorkspaceService {
       lateRegistrationTesting: lateRegistrationTestingEnabled(),
       user: { ...user, departmentName: actor.phong_ban?.ten_phong_ban ?? null },
       accounts: includeAccounts && user.role === 'admin' ? await this.prisma.nguoi_dung.findMany({ where: { vai_tro: { ten_vai_tro: { not: 'admin' } } }, select: { id_nguoi_dung: true, ten_dang_nhap: true, ho_ten: true, email: true, trang_thai: true, vai_tro: { select: { ten_vai_tro: true } } }, orderBy: { id_nguoi_dung: 'asc' } }) : [],
-      activities: records.map((row) => ({
+      activities: records.filter((row) => row.trang_thai !== 'cancelled' ||
+        row.yeu_cau_duyet_hoat_dong[0]?.trang_thai !== 'rejected').map((row) => ({
         imageUrl: activityImageUrl(row.id_hoat_dong, row.hinh_anh),
         id: row.id_hoat_dong, name: row.ten_hoat_dong, status: row.trang_thai, ownerId: user.role === 'staff' ? row.id_nguoi_tao : undefined, description: row.mo_ta,
         reviewedInternal: row.yeu_cau_duyet_hoat_dong.length > 0,
@@ -133,7 +134,7 @@ export class WorkspaceService {
         assignments: row.chi_tiet_hoat_dong?.phan_cong_nhiem_vu.map((task) => ({
           id: task.id_phan_cong, name: task.ten_nhiem_vu, type: task.loai_nhiem_vu, assignee: task.nguoi_dung.ho_ten, status: task.trang_thai,
         })) ?? [],
-        tasks: row.chi_tiet_hoat_dong?.phan_cong_nhiem_vu.filter((task) => task.id_nguoi_dung === user.id).map((task) => ({
+        tasks: row.trang_thai === 'draft' ? [] : row.chi_tiet_hoat_dong?.phan_cong_nhiem_vu.filter((task) => task.id_nguoi_dung === user.id).map((task) => ({
           id: task.id_phan_cong, name: task.ten_nhiem_vu, status: task.trang_thai,
           startAt: task.thoi_gian_bat_dau?.toISOString() ?? null, endAt: task.thoi_gian_ket_thuc?.toISOString() ?? null,
         })) ?? [],

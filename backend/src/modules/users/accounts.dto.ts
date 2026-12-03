@@ -46,6 +46,9 @@ export class CreateDepartmentDto {
 export class UpdateDepartmentLeadershipDto {
   @Transform(({ value }: { value: unknown }) => typeof value === 'string' ? value.trim() : value)
   @ValidateIf((_object, value) => value !== undefined)
+  @IsString() @Matches(/\S/) @MaxLength(20) newCode?: string;
+  @Transform(({ value }: { value: unknown }) => typeof value === 'string' ? value.trim() : value)
+  @ValidateIf((_object, value) => value !== undefined)
   @IsString() @Matches(/\S/) @MaxLength(150) name?: string;
   @IsIn(['faculty', 'department']) kind!: 'faculty' | 'department';
   @IsString() @Matches(/\S/) @MaxLength(20) code!: string;

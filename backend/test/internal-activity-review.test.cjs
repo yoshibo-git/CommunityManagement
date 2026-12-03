@@ -366,8 +366,21 @@ test('submission, history, notification and publication require the approved ver
   const latest = await response('PATCH', `activities/${created.id}`, 'staff', {
     name: 'Bản mới nhất', revision: (await editor(created.id)).revision, submitReview: true, submissionId: randomUUID(),
   });
+  assert.equal((await editor(created.id)).canPublish, false);
   await publish(created.id, {}, 409);
   await decide(latest.reviewId, 'facultyA', 'approved');
+  const beforeAssignments = await editor(created.id);
+  assert.equal(beforeAssignments.canPublish, true);
+  const assignmentUpdate = {
+    name: beforeAssignments.name, revision: beforeAssignments.revision, saveAssignments: true,
+    assignments: [{ name: 'Trưởng BTC', type: 'leader', userId: staffId }],
+  };
+  await response('PATCH', `activities/${created.id}`, 'staff', assignmentUpdate);
+  await response('PATCH', `activities/${created.id}`, 'staff', assignmentUpdate, 409);
+  const afterAssignments = await editor(created.id);
+  assert.equal(afterAssignments.canPublish, true);
+  assert.equal(afterAssignments.reviewId, latest.reviewId);
+  assert.equal(afterAssignments.assignments[0].userId, String(staffId));
   await publish(created.id);
   await response('PATCH', `activities/${created.id}`, 'staff', { name: 'Đổi sau công bố', revision: (await editor(created.id)).revision }, 409);
   await response('PATCH', `activities/${created.id}/published-details`, 'staff', { name: 'Đổi sau công bố' }, 404);

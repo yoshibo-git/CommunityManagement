@@ -54,6 +54,7 @@ export class DraftDto {
   @ValidateIf((_object, value: unknown) => value !== undefined)
   @IsArray() @ArrayMaxSize(100) @ValidateNested({ each: true }) @Type(() => DraftAssignmentDto)
   assignments?: DraftAssignmentDto[];
+  @ValidateIf((_object, value: unknown) => value !== undefined) @IsBoolean() saveAssignments?: boolean;
   @ValidateIf((_object, value: unknown) => value !== undefined) @IsBoolean() removeImage?: boolean;
   @ValidateIf((_object, value: unknown) => value !== undefined)
   @IsArray() @IsIn(['leader', 'member'], { each: true }) assignmentTypes?: ('leader' | 'member')[];

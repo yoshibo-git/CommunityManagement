@@ -46,6 +46,10 @@ export const workspaceViews = {
 
 export type WorkspaceView = keyof typeof workspaceViews;
 
+export function isActivityPublicationExpired(startAt: string | null | undefined, now: number) {
+  return Date.parse(startAt ?? '') <= now;
+}
+
 export function canRegisterLate(activity: SystemActivity, now: number, testing?: boolean) {
   return !!testing && ['published', 'pending', 'progress'].includes(activity.status) && now < Date.parse(activity.endAt ?? '');
 }

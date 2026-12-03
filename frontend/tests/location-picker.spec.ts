@@ -96,7 +96,7 @@ test('failed tiles display a retry state; retry removes the previous map cleanly
   await page.route(tiles, (route) => route.abort());
   await editor(page);
   await page.getByRole('button', { name: 'Chọn vị trí trên bản đồ', exact: true }).click();
-  await expect(page.getByText('Không thể tải bản đồ. Kiểm tra kết nối hoặc thử lại.')).toBeVisible();
+  await expect(page.getByRole('list', { name: 'Thông báo thao tác' })).toContainText('Không thể tải bản đồ. Kiểm tra kết nối hoặc thử lại.');
   await expect(page.getByRole('button', { name: 'Ghim vị trí', exact: true })).toBeDisabled();
   await page.unroute(tiles); await tileImages(page);
   await page.getByRole('button', { name: 'Thử lại', exact: true }).click();
