@@ -3,8 +3,9 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ActivityBackLink } from './activity-back-link';
+import { BackLink } from './back-link';
 import { AdminActionDialog } from './admin-action-dialog';
-import { AttendanceConfiguration } from './attendance-configuration';
+import { AttendanceConfiguration, AttendanceSessionFields } from './attendance-configuration';
 import { DateTimeField } from './date-time-field';
 import { ActivityDocumentField, requestActivitySpreadsheet, type ActivityDocument } from './activity-document-field';
 import { SelectField } from './select-field';
@@ -182,12 +183,13 @@ export function ActivityEditor({ actorId, id, openConfiguration = false, savedAc
     } finally { setReadingPlan(false); }
   }
 
-  function readAttendanceSessions(form: FormData) {
+  function readAttendanceSessions(form: FormData, optional = false) {
     const sessions = [];
     for (const [type, label] of attendanceTypes) {
       const radius = Number(form.get(type + '-radius'));
       const startAt = Date.parse(String(form.get(type + '-start')));
       const endAt = Date.parse(String(form.get(type + '-end')));
+      if (optional && (!Number.isFinite(startAt) || !Number.isFinite(endAt))) continue;
       if (!Number.isFinite(startAt) || !Number.isFinite(endAt) || !Number.isInteger(radius) || radius < 30 || radius > 1000) {
         setTab('configuration');
         toast('error', `Nhập đủ giờ bắt đầu, giờ kết thúc và bán kính từ 30 đến 1.000 m cho phiên ${label}.`);
@@ -201,7 +203,7 @@ export function ActivityEditor({ actorId, id, openConfiguration = false, savedAc
       sessions.push({ type, startAt: new Date(startAt).toISOString(), endAt: new Date(endAt).toISOString(), radius });
     }
     const [first, second] = sessions;
-    if (second.startAt < first.endAt) {
+    if (first && second && second.startAt < first.endAt) {
       setTab('configuration');
       toast('error', 'Check-out chỉ được bắt đầu từ lúc phiên Check-in kết thúc.');
       return null;
@@ -256,7 +258,7 @@ export function ActivityEditor({ actorId, id, openConfiguration = false, savedAc
   }
 
   async function save(confirmed = false) {
-    if (!draft || !draft.editable || saving || readingPlan || !editorForm.current || (draft.id && !hasChanges)) return;
+    if (!draft || !draft.editable || publicationExpired || saving || readingPlan || !editorForm.current || (draft.id && !hasChanges)) return;
     const submitReview = !draft.external && !saveAssignmentsOnly;
     if (submitReview && (!draft.scope || (draft.scope === 'khoa' && !draft.facultyId) || (draft.scope === 'khoa_hoc' && !draft.cohortIds?.length))) {
       setTab('information'); setError('Chọn phạm vi và đối tượng tham gia.'); return;
@@ -283,7 +285,7 @@ export function ActivityEditor({ actorId, id, openConfiguration = false, savedAc
     if (startAt === 'invalid' || endAt === 'invalid') {
       setTab('schedule'); setError('Chọn đủ ngày, giờ và phút theo bước 5 phút.'); return;
     }
-    const attendanceSessions = draft.id ? [] : readAttendanceSessions(fields);
+    const attendanceSessions = draft.id ? [] : readAttendanceSessions(fields, true);
     if (!attendanceSessions) return;
     if (submitReview && !confirmed) {
       submitReviewDialog.current?.showModal();
@@ -340,11 +342,11 @@ export function ActivityEditor({ actorId, id, openConfiguration = false, savedAc
   if (!draft) return <div className="container system-workspace"><h1>{id ? 'Chỉnh sửa hoạt động' : 'Tạo hoạt động'}</h1>{draftFailed
     ? <button type="button" className="button button-outline" onClick={() => window.location.reload()}>Thử lại</button>
     : <p role="status">Đang tải hoạt động…</p>}</div>;
-  const disabled = !draft.editable || saving || readingPlan;
+  const disabled = !draft.editable || publicationExpired || saving || readingPlan;
   const previewImage = removeImage ? null : image?.url ?? draft.imageUrl;
   const imageName = previewImage ? image?.file.name ?? draft.imageName ?? 'Ảnh minh họa' : '';
   return <div className="container system-workspace activity-editor">
-    <ActivityBackLink />
+    {id === null ? <ActivityBackLink /> : <BackLink href={`/system?view=activities&activity=${id}`}>Quay lại</BackLink>}
     <div className="workspace-heading"><h1 ref={heading} tabIndex={-1}>{id ? 'Chỉnh sửa hoạt động' : 'Tạo hoạt động'}</h1></div>
     <dialog ref={leaveDialog} className="surface face-guide" aria-labelledby="leave-activity-title">
       <h2 id="leave-activity-title">Hoạt động chưa được lưu</h2>
@@ -360,7 +362,8 @@ export function ActivityEditor({ actorId, id, openConfiguration = false, savedAc
         }}>Rời khỏi trang</button>
       </div>
     </dialog>
-    {!draft.editable && <p className="service-notice">{draft.reviewStatus === 'pending' ? 'Hồ sơ đang chờ xét duyệt.' : 'Hoạt động đã công bố chỉ được xem.'}</p>}
+    {(!draft.editable || publicationExpired) && <p className="service-notice">{draft.status === 'draft' && publicationExpired
+      ? 'Hoạt động đã hết hạn chỉnh sửa.' : draft.reviewStatus === 'pending' ? 'Hồ sơ đang chờ xét duyệt.' : 'Hoạt động đã công bố chỉ được xem.'}</p>}
     <div className="staff-activity-detail-toolbar">
       <div className="evidence-tabs" role="group" aria-label="Nội dung hoạt động">{[['information', 'Tổng quan'], ['schedule', 'Lịch và địa điểm'], ['assignments', 'Phân công'], ...(draft.editable ? [['configuration', 'Điểm danh']] : [])].map(([value, label]) => <button type="button" className="button button-outline" key={value} aria-pressed={tab === value} onClick={() => setTab(value)}>{label}</button>)}</div>
       <div className="activity-card-actions staff-activity-detail-actions">
@@ -410,12 +413,7 @@ export function ActivityEditor({ actorId, id, openConfiguration = false, savedAc
           <h2>{tab === 'configuration' ? 'Cấu hình phiên điểm danh' : tab === 'schedule' ? 'Lịch và địa điểm' : tab === 'assignments' ? 'Phân công' : 'Thông tin chung'}</h2>
         </div>
         {!draft.id && <div className="editor-grid" hidden={tab !== 'configuration'}>
-          {attendanceTypes.map(([type, label]) => <fieldset key={type} className="attendance-session-fields">
-            <legend>{label}</legend>
-            <DateTimeField label="Bắt đầu" name={type + '-start'} required onChange={() => setDirty(true)} />
-            <DateTimeField label="Kết thúc" name={type + '-end'} required onChange={() => setDirty(true)} />
-            <label className="field attendance-radius">Bán kính GPS (m)<input type="number" name={type + '-radius'} min="30" max="1000" defaultValue="100" onChange={() => setDirty(true)} /></label>
-          </fieldset>)}
+          {attendanceTypes.map(([type]) => <AttendanceSessionFields key={type} type={type} onChange={() => setDirty(true)} />)}
           <div className="face-guide-actions full-width">
             <button type="button" className="button button-primary" onClick={() => {
               if (editorForm.current && readAttendanceSessions(new FormData(editorForm.current))) toast('success', 'Đã lưu cấu hình trong biểu mẫu.');

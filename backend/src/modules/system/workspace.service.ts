@@ -12,6 +12,11 @@ export class WorkspaceService {
 
   async officerAssignments(user: Principal) {
     if (user.role !== 'can_bo_khoa' && user.role !== 'can_bo_chuc_nang') throw new ForbiddenException();
+    return this.personalAssignments(user);
+  }
+
+  async personalAssignments(user: Principal) {
+    if (user.role === 'admin') throw new ForbiddenException();
     const activities = await this.prisma.hoat_dong.findMany({
       where: {
         trang_thai: { not: 'draft' },
@@ -59,18 +64,18 @@ export class WorkspaceService {
     const where = { id_nguoi_dung: userId };
     const [rows, unread] = await Promise.all([
       this.prisma.nguoi_nhan_thong_bao.findMany({ where, orderBy: { id_thong_bao: 'desc' }, take: 10,
-        select: { da_doc: true, thong_bao: { select: { id_thong_bao: true, id_hoat_dong: true, id_yeu_cau_duyet: true, tieu_de: true, noi_dung: true, thoi_gian_tao: true } } },
+        select: { da_doc: true, thong_bao: { select: { id_thong_bao: true, id_hoat_dong: true, id_yeu_cau_duyet: true, loai_thong_bao: true, tieu_de: true, noi_dung: true, thoi_gian_tao: true } } },
       }),
       this.prisma.nguoi_nhan_thong_bao.count({ where: { ...where, da_doc: false } }),
     ]);
-    return { items: rows.map((row) => ({ id: row.thong_bao.id_thong_bao, activityId: row.thong_bao.id_hoat_dong, reviewId: row.thong_bao.id_yeu_cau_duyet, title: row.thong_bao.tieu_de, content: row.thong_bao.noi_dung, createdAt: row.thong_bao.thoi_gian_tao.toISOString(), read: row.da_doc })), unread };
+    return { items: rows.map((row) => ({ id: row.thong_bao.id_thong_bao, activityId: row.thong_bao.id_hoat_dong, reviewId: row.thong_bao.id_yeu_cau_duyet, type: row.thong_bao.loai_thong_bao, title: row.thong_bao.tieu_de, content: row.thong_bao.noi_dung, createdAt: row.thong_bao.thoi_gian_tao.toISOString(), read: row.da_doc })), unread };
   }
 
-  async markNotificationsRead(user: Principal) {
+  async markNotificationsRead(user: Principal, notificationId?: number) {
     return this.prisma.runInTransaction(async (tx) => {
       await this.auth.lockForWrite(tx, user, user.role);
       await tx.nguoi_nhan_thong_bao.updateMany({
-        where: { id_nguoi_dung: user.id, da_doc: false },
+        where: { id_nguoi_dung: user.id, ...(notificationId !== undefined && { id_thong_bao: notificationId }), da_doc: false },
         data: { da_doc: true, thoi_gian_doc: new Date() },
       });
       return { success: true };
@@ -115,7 +120,7 @@ export class WorkspaceService {
           vi_do: true, kinh_do: true,
           phien_diem_danh: { select: { id_phien_diem_danh: true, loai_diem_danh: true, trang_thai: true, thoi_gian_bat_dau: true, thoi_gian_ket_thuc: true, ban_kinh_cho_phep: true } },
           phan_cong_nhiem_vu: { where: { OR: [{ id_nguoi_dung: user.id }, ...(user.role === 'staff' ? [{ chi_tiet_hoat_dong: { hoat_dong: { id_nguoi_tao: user.id } } }] : [])] }, select: {
-            id_phan_cong: true, id_nguoi_dung: true, ten_nhiem_vu: true, loai_nhiem_vu: true, trang_thai: true,
+            id_phan_cong: true, id_nguoi_dung: true, ten_nhiem_vu: true, mo_ta_nhiem_vu: true, loai_nhiem_vu: true, trang_thai: true,
             thoi_gian_bat_dau: true, thoi_gian_ket_thuc: true, nguoi_dung: { select: { ho_ten: true } },
           } },
         } },
@@ -167,10 +172,13 @@ export class WorkspaceService {
           ...(user.role === 'staff' && { radius: session.ban_kinh_cho_phep, revision: sessionConfigurationRevision(session) }),
         })) ?? [],
         assignments: row.chi_tiet_hoat_dong?.phan_cong_nhiem_vu.map((task) => ({
-          id: task.id_phan_cong, name: task.ten_nhiem_vu, type: task.loai_nhiem_vu, assignee: task.nguoi_dung.ho_ten, status: task.trang_thai,
+          id: task.id_phan_cong, name: task.ten_nhiem_vu, type: task.loai_nhiem_vu, assignee: task.nguoi_dung.ho_ten,
+          status: task.trang_thai, mine: task.id_nguoi_dung === user.id,
+          description: task.mo_ta_nhiem_vu, startAt: task.thoi_gian_bat_dau?.toISOString() ?? null, endAt: task.thoi_gian_ket_thuc?.toISOString() ?? null,
         })) ?? [],
         tasks: row.trang_thai === 'draft' ? [] : row.chi_tiet_hoat_dong?.phan_cong_nhiem_vu.filter((task) => task.id_nguoi_dung === user.id).map((task) => ({
           id: task.id_phan_cong, name: task.ten_nhiem_vu, status: task.trang_thai,
+          description: task.mo_ta_nhiem_vu, type: task.loai_nhiem_vu,
           startAt: task.thoi_gian_bat_dau?.toISOString() ?? null, endAt: task.thoi_gian_ket_thuc?.toISOString() ?? null,
         })) ?? [],
       })),

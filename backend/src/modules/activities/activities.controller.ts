@@ -6,11 +6,12 @@ import { Transform, Type } from 'class-transformer';
 import { AuthRequest, SessionGuard } from '../auth/auth.controller';
 import { AuthService } from '../auth/auth.service';
 import { ActivitiesService } from './activities.service';
-import { activityImageLimit, activityPlanLimit, type ActivityImageUpload } from './activity-image';
+import { activityImageLimit, activityPlanLimit, taskEvidenceLimit, type ActivityImageUpload } from './activity-image';
 import { SessionConfigurationDto } from '../attendance/attendance-configuration';
 
 const draftUpload = FileFieldsInterceptor([{ name: 'image', maxCount: 1 }, { name: 'plan', maxCount: 1 }, { name: 'letter', maxCount: 1 }], { limits: { fileSize: activityImageLimit, fieldSize: 65536, fields: 1, files: 3, parts: 5 } });
 const spreadsheetUpload = FileFieldsInterceptor([{ name: 'plan', maxCount: 1 }], { limits: { fileSize: activityPlanLimit, fields: 0, files: 1, parts: 2 } });
+const taskEvidenceUpload = FileFieldsInterceptor([{ name: 'evidence', maxCount: 1 }], { limits: { fileSize: taskEvidenceLimit + 1, fields: 0, files: 1, parts: 2 } });
 type DraftFiles = { image?: ActivityImageUpload[]; plan?: ActivityImageUpload[]; letter?: ActivityImageUpload[] };
 const isMultipart = (request: IncomingMessage) => request.headers['content-type']?.startsWith('multipart/form-data');
 
@@ -95,6 +96,11 @@ export class ActivitiesController {
     this.auth.assertOrigin(request, 'multipart/form-data');
     return this.activities.readSpreadsheet(request.principal, files?.plan?.[0], preview === '1');
   }
+  @Post('evidence-spreadsheet-preview') @UseGuards(SessionGuard) @UseInterceptors(taskEvidenceUpload) @Header('Cache-Control', 'no-store')
+  evidenceSpreadsheetPreview(@Req() request: AuthRequest, @UploadedFiles() files?: { evidence?: ActivityImageUpload[] }) {
+    this.auth.assertOrigin(request, 'multipart/form-data');
+    return this.activities.previewEvidenceSpreadsheet(request.principal, files?.evidence?.[0]);
+  }
   @Get('reviews') @UseGuards(SessionGuard) @Header('Cache-Control', 'no-store')
   reviews(@Req() request: AuthRequest) { return this.activities.reviews(request.principal); }
   @Get('reviews/:reviewId') @UseGuards(SessionGuard) @Header('Cache-Control', 'no-store')
@@ -174,10 +180,17 @@ export class ActivitiesController {
     this.auth.assertOrigin(request);
     return this.activities.finalize(request.principal, id);
   }
-  @Post(':id/tasks/:taskId/complete') @UseGuards(SessionGuard)
-  completeTask(@Req() request: AuthRequest, @Param('id', ParseIntPipe) id: number, @Param('taskId', ParseIntPipe) taskId: number) {
-    this.auth.assertOrigin(request);
-    return this.activities.completeTask(request.principal, id, taskId);
+  @Get(':id/tasks/:taskId/evidence') @UseGuards(SessionGuard) @Header('Cache-Control', 'no-store') @Header('X-Content-Type-Options', 'nosniff')
+  async taskEvidence(@Req() request: AuthRequest, @Param('id', ParseIntPipe) id: number, @Param('taskId', ParseIntPipe) taskId: number) {
+    const { data, mime, name } = await this.activities.taskEvidence(request.principal, id, taskId);
+    return new StreamableFile(data, { type: mime, disposition: `attachment; filename="${name}"` });
+  }
+
+  @Post(':id/tasks/:taskId/complete') @UseGuards(SessionGuard) @UseInterceptors(taskEvidenceUpload)
+  completeTask(@Req() request: AuthRequest, @Param('id', ParseIntPipe) id: number, @Param('taskId', ParseIntPipe) taskId: number,
+    @UploadedFiles() files?: { evidence?: ActivityImageUpload[] }) {
+    this.auth.assertOrigin(request, isMultipart(request) ? 'multipart/form-data' : 'application/json');
+    return this.activities.completeTask(request.principal, id, taskId, files?.evidence?.[0]);
   }
   @Delete(':id') @UseGuards(SessionGuard)
   remove(@Req() request: AuthRequest, @Param('id', ParseIntPipe) id: number) {

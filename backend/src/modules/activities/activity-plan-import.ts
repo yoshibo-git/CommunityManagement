@@ -26,8 +26,8 @@ function hasBoundedZipEntries(buffer: Buffer) {
   return offset === end;
 }
 
-export function readActivitySpreadsheet(file: ActivityImageUpload | undefined, preview: boolean) {
-  if (!file?.buffer.length || file.buffer.length > activityPlanLimit) throw invalid('Chọn tệp Excel hợp lệ, tối đa 5 MB.');
+export function readActivitySpreadsheet(file: ActivityImageUpload | undefined, preview: boolean, limit = activityPlanLimit) {
+  if (!file?.buffer.length || file.buffer.length > limit) throw invalid(`Chọn tệp Excel hợp lệ, tối đa ${limit / (1024 * 1024)} MB.`);
   const { buffer, originalname } = file;
   const xlsx = /\.xlsx$/i.test(originalname) && buffer.subarray(0, 4).equals(Buffer.from([80, 75, 3, 4])) && hasBoundedZipEntries(buffer);
   const xls = /\.xls$/i.test(originalname) && buffer.subarray(0, 8).equals(Buffer.from('d0cf11e0a1b11ae1', 'hex'));

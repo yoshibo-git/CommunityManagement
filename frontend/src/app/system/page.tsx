@@ -1,10 +1,11 @@
 import { isOfficerRole, isReviewOfficer, isStudentRole, officerWorkspaceUrl } from '@/lib/workspace';
 import { notFound, redirect } from 'next/navigation';
 import { UserWorkspace } from '@/components/user-workspace';
+import { BackLink } from '@/components/back-link';
 import { backendUrl, sessionHeaders } from '@/lib/backend';
 import { canRegisterForActivity, canRegisterLate, isStaffAttendanceActivity, userActivityGroup, workspaceViews, type WorkspaceData, type WorkspaceView } from '@/lib/workspace';
 import { ActivityEditor } from '@/components/activity-editor';
-import { OfficerWorkspace } from '@/components/officer-workspace';
+import { OfficerWorkspace, PersonalAssignments } from '@/components/officer-workspace';
 import { AdminAccounts } from '@/components/admin-accounts';
 
 export const dynamic = 'force-dynamic';
@@ -14,7 +15,8 @@ export default async function SystemPage({ searchParams }: { searchParams: Promi
   const headers = await sessionHeaders();
   if (!headers.Cookie) redirect('/login');
   const query = await searchParams;
-  if (query.view === 'officer' || query.view === 'reviews' || query.review !== undefined) {
+  if (query.view === 'officer' || query.view === 'reviews' || query.review !== undefined ||
+    (query.view === 'tasks' && typeof query.taskActivity === 'string')) {
     const session = await fetch(backendUrl('auth/session'), {
       headers, cache: 'no-store', signal: AbortSignal.timeout(10000),
     }).catch(() => null);
@@ -22,6 +24,13 @@ export default async function SystemPage({ searchParams }: { searchParams: Promi
     if (!session?.ok) return <div className="container not-found"><h1>Không thể tải dữ liệu</h1><p role="alert">Dịch vụ tạm thời không khả dụng.</p></div>;
     const user = await session.json() as WorkspaceData['user'];
     if (isOfficerRole(user.role)) return <OfficerWorkspace user={user} query={query} headers={headers} />;
+    if (query.view === 'tasks' && typeof query.taskActivity === 'string' && (user.role === 'staff' || isStudentRole(user.role))) {
+      return <div className="container system-workspace">
+        <BackLink href="/system?view=tasks">Xem tất cả nhiệm vụ</BackLink>
+        <div className="workspace-heading"><h1>Nhiệm vụ của tôi</h1></div>
+        <PersonalAssignments headers={headers} taskActivity={query.taskActivity} />
+      </div>;
+    }
     if (user.role === 'staff' && query.view !== 'officer') redirect('/system?view=activities');
     notFound();
   }
@@ -33,7 +42,8 @@ export default async function SystemPage({ searchParams }: { searchParams: Promi
   if (response.status === 401) redirect('/login');
   if (!response.ok) return <div className="container not-found"><h1>Không thể tải dữ liệu</h1><p role="alert">Dịch vụ tạm thời không khả dụng.</p></div>;
   const data = await response.json() as WorkspaceData;
-  if (isOfficerRole(data.user.role) && (query.view === undefined || query.view === 'tasks')) redirect(officerWorkspaceUrl);
+  if (isOfficerRole(data.user.role) && query.view === 'tasks') redirect(`${officerWorkspaceUrl}&section=tasks&tab=mine`);
+  if (isOfficerRole(data.user.role) && query.view === undefined) redirect(officerWorkspaceUrl);
   if (isReviewOfficer(data.user) && query.view !== 'profile') redirect(officerWorkspaceUrl);
   if (query.editor !== undefined) {
     if (data.user.role !== 'staff' || typeof query.editor !== 'string' || (query.editor !== 'new' && !/^[1-9]\d*$/.test(query.editor))) notFound();

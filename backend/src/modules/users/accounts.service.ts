@@ -39,8 +39,8 @@ async function assertNoPendingReviews(tx: Prisma.TransactionClient, role: keyof 
   if (role === 'can_bo_chuc_nang' && code !== 'CTSV') return;
   const pending = await tx.yeu_cau_duyet_hoat_dong.findFirst({
     where: { trang_thai: 'pending', hoat_dong: role === 'can_bo_khoa'
-      ? { pham_vi: { in: ['khoa', 'khoa_hoc'] }, id_khoa: code }
-      : { OR: [{ pham_vi: 'toan_truong' }, { pham_vi: 'khoa_hoc', id_khoa: null }] } },
+      ? { trang_thai: 'draft', pham_vi: { in: ['khoa', 'khoa_hoc'] }, id_khoa: code }
+      : { trang_thai: 'draft', OR: [{ pham_vi: 'toan_truong' }, { pham_vi: 'khoa_hoc', id_khoa: null }] } },
     select: { id_yeu_cau_duyet: true },
   });
   if (pending) throw new ConflictException('Vui lòng xử lý hết hồ sơ đang chờ xét duyệt trước khi thay người giữ chức trách.');

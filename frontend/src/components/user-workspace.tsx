@@ -3,6 +3,8 @@
 import { automaticActivityCompletion, isStudentRole } from '@/lib/workspace';
 
 import { ChangePasswordForm } from './change-password-form';
+import { ActivityAssignments } from './activity-assignments';
+import { TaskCompletion } from './task-completion';
 import { PersonalProfile } from './personal-profile';
 import Link from 'next/link';
 import { useEffect, useId, useRef, useState } from 'react';
@@ -22,7 +24,7 @@ import { ActivityAttendanceTest } from './activity-attendance-test';
 import { ActivityRegistrationList } from './activity-registration-list';
 import { assignmentKey, type Assignment } from '@/lib/activity-draft';
 import { useToast } from './toast';
-import { activityStatusLabel, canRegisterByDeadline, canRegisterForActivity, canRegisterLate, hasOpenAttendanceSession, isActivityPublicationExpired, isStaffAttendanceActivity, userActivityGroup, workspaceViews, type SystemActivity, type WorkspaceView, type WorkspaceData } from '@/lib/workspace';
+import { activityStatusLabel, canRegisterByDeadline, canRegisterForActivity, canRegisterLate, hasOpenAttendanceSession, isActivityPublicationExpired, isStaffAttendanceActivity, titleWithDates, userActivityGroup, workspaceViews, type SystemActivity, type WorkspaceView, type WorkspaceData } from '@/lib/workspace';
 
 const dateTime = (value: string | null) => value ? new Intl.DateTimeFormat('vi-VN', {
   timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false,
@@ -108,7 +110,7 @@ function ActivityRemoval({ activity, actorId, cancel = false, disabled = false, 
   const router = useRouter();
   const toast = useToast();
   const action = label ?? (cancel ? 'Hủy' : 'Xóa bản nháp');
-  const reviewRemoval = !cancel && !!activity.reviewStatus;
+  const reviewRemoval = !cancel && label === 'Gỡ';
 
   if (disabled) return <button type="button" className="button button-outline" disabled>{action}</button>;
 
@@ -169,37 +171,6 @@ function ActivityRemoval({ activity, actorId, cancel = false, disabled = false, 
   </>;
 }
 
-function ActivityAssignments({ activity, canComplete }: { activity: SystemActivity; canComplete: boolean }) {
-  const [saving, setSaving] = useState<number>();
-  const router = useRouter();
-  const toast = useToast();
-  const rows = [...(activity.assignments ?? [])]
-    .sort((first, second) => Number(second.type === 'leader') - Number(first.type === 'leader'));
-  async function complete(id: number) {
-    if (saving !== undefined) return;
-    setSaving(id);
-    try {
-      const response = await fetch(`/api/backend/activities/${activity.id}/tasks/${id}/complete`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
-      if (!response.ok) throw new Error();
-      toast('success', 'Đã đánh dấu nhiệm vụ hoàn thành.');
-      router.refresh();
-    } catch { toast('error', 'Không thể cập nhật nhiệm vụ. Vui lòng thử lại.'); }
-    finally { setSaving(undefined); }
-  }
-  return <section className="surface activity-detail">
-    <div className="activity-detail-section-heading"><h2>Phân công</h2></div>
-    {rows.length > 0 ? <div className="activity-task-table" tabIndex={0} role="region" aria-label="Danh sách phân công">
-      <table><thead><tr><th scope="col">Loại nhiệm vụ</th><th scope="col">Tên nhiệm vụ</th><th scope="col">Người phụ trách</th><th scope="col">Trạng thái</th></tr></thead>
-      <tbody>{rows.map((row, index) => <tr key={index}>
-        <td>{row.type === 'leader' ? 'Trưởng BTC' : 'Thành viên'}</td><td>{row.name}</td><td>{row.assignee}</td>
-        <td><span className="status-label" data-status={row.status}>{row.status === 'completed' ? 'Hoàn thành' : 'Chưa hoàn thành'}</span>
-          {canComplete && row.status && row.status !== 'completed' && <button type="button" className="text-button" disabled={saving !== undefined} onClick={() => void complete(row.id)}>{saving === row.id ? 'Đang lưu…' : 'Đánh dấu hoàn thành'}</button>}
-        </td>
-      </tr>)}</tbody></table>
-    </div> : <p>Chưa có nhiệm vụ hiển thị.</p>}
-  </section>;
-}
-
 function EvidenceRecords({ items }: { items: WorkspaceData['evidence'] }) {
   const [status, setStatus] = useState('pending');
   const visible = items.filter((item) => item.status === status);
@@ -243,7 +214,10 @@ export function UserWorkspace({ data, view, activityId, showUpcoming = false, at
   }, [serverTime, staffList, student, view]);
   const registrationNow = Math.max(serverTime, registrationClock ?? serverTime);
   const lateRegistration = (activity: SystemActivity) => canRegisterLate(activity, registrationNow, student && data.lateRegistrationTesting);
-  const tasks = data.activities.flatMap((activity) => activity.tasks.map((task) => ({ ...task, activity: activity.name })));
+  const tasks = data.activities.flatMap((activity) => activity.tasks.map((task) => ({
+    ...task, activity: activity.name, activityId: activity.id, activityTitle: titleWithDates(activity.name, activity.startAt, activity.endAt),
+    canComplete: !['draft', 'cancelled', 'issues'].includes(activity.status),
+  })));
   const registrations = data.activities.filter((activity) => activity.registrationStatus);
   const attendanceActivities = activityId === null ? registrations : registrations.filter((activity) => activity.id === activityId);
   const earnedPoints = registrations.reduce((total, activity) => total + activity.awardedPoints, 0) + data.evidence.reduce((total, item) => total + item.points, 0);
@@ -298,10 +272,9 @@ export function UserWorkspace({ data, view, activityId, showUpcoming = false, at
   const showAttendanceResults = canReadResults && detailTab === 'results';
   const canManageDraft = (activity: SystemActivity) =>
     data.user.role === 'staff' && activity.ownerId === data.user.id && activity.status === 'draft' && activity.reviewStatus !== 'pending';
-  const canRemoveRejected = (activity: SystemActivity) => canManageDraft(activity) &&
-    activity.reviewStatus === 'rejected' && isActivityPublicationExpired(activity.startAt, registrationNow);
-  const canEdit = !!selected && canManageDraft(selected);
-  const draftActionId = canEdit ? selected?.id : undefined;
+  const selectedExpired = !!selected && isActivityPublicationExpired(selected.startAt, registrationNow);
+  const canEdit = !!selected && !selectedExpired && canManageDraft(selected);
+  const draftActionId = canEdit ? selected.id : undefined;
   const [draftActions, setDraftActions] = useState<{ id: number; snapshot: string; canPublish: boolean; canRemove: boolean }>();
   useEffect(() => {
     if (!draftActionId) return;
@@ -360,8 +333,10 @@ export function UserWorkspace({ data, view, activityId, showUpcoming = false, at
   const canCancel = !!selected && canCancelActivity(selected);
   const canConfigureUpcoming = staffList && !!selected && selected.ownerId === data.user.id &&
     (selected.status === 'published' || selected.status === 'pending') && serverTime < Date.parse(selected.startAt ?? '');
+  const canConfigureDraft = staffList && !!selected && selected.ownerId === data.user.id &&
+    selected.status === 'draft' && !!selected.startAt && !selectedExpired;
   const canConfigureAttendance = staffList && !!selected &&
-    (canEdit || canConfigureUpcoming || canManageOngoing(selected) || paused || selected.status === 'pending_completed');
+    (canConfigureDraft || canConfigureUpcoming || canManageOngoing(selected) || paused || selected.status === 'pending_completed');
   const showAttendanceConfiguration = canConfigureAttendance && detailTab === 'configuration';
   const canViewRegistrations = staffList && !!selected && selected.ownerId === data.user.id && selected.status !== 'draft';
   const showActivityRegistrations = canViewRegistrations && detailTab === 'registrations';
@@ -376,7 +351,7 @@ export function UserWorkspace({ data, view, activityId, showUpcoming = false, at
     : view === 'published'
       ? data.activities.filter((activity) => ['completed', 'issues', 'cancelled'].includes(activity.status))
       : staffList ? data.activities.filter((activity) => staffGroup === 'review'
-        ? activity.ownerId === data.user.id && !!activity.reviewStatus
+        ? activity.ownerId === data.user.id && activity.status !== 'cancelled' && !!activity.reviewStatus
         : upcoming(activity)) : data.activities;
   const showStatusFilter = staffList && (view === 'published' || (view === 'activities' && staffGroup === 'upcoming'));
   const userActivityList = isStudentRole(data.user.role) && view === 'activities';
@@ -464,7 +439,7 @@ export function UserWorkspace({ data, view, activityId, showUpcoming = false, at
   }
 
   return <div className="container system-workspace">
-        {data.user.role !== 'admin' && (selected || !activityViews.includes(view)) &&
+        {data.user.role !== 'admin' && view !== 'profile' && (selected || !activityViews.includes(view)) &&
           <ActivityBackLink
             view={staffAttendance ? 'attendance' : view === 'published' ? 'published' : 'activities'}
             upcoming={staffList && view === 'activities' && (showUpcoming || selected?.status === 'published' || selected?.status === 'pending')} />}
@@ -529,9 +504,9 @@ export function UserWorkspace({ data, view, activityId, showUpcoming = false, at
             {canEdit ? <Link prefetch={false} className="button button-outline" href={`/system?view=activities&editor=${selected.id}`}>Chỉnh sửa</Link>
               : <button type="button" className="button button-outline" disabled>Chỉnh sửa</button>}
             <ActivityRemoval activity={selected} actorId={data.user.id} label="Gỡ"
-              disabled={selected.reviewStatus ? !canRemoveRejected(selected) : !currentDraftActions?.canRemove} />
+              disabled={!selectedExpired && (!!selected.reviewStatus || !currentDraftActions?.canRemove)} />
           </div>}
-          {!canEdit && ((showAttendanceConfiguration && selected.status !== 'pending_completed') || (canCancel && !showActivityRegistrations)) && <div className="activity-card-actions staff-activity-detail-actions">
+          {!canEdit && ((showAttendanceConfiguration && !['draft', 'pending_completed'].includes(selected.status)) || (canCancel && !showActivityRegistrations)) && <div className="activity-card-actions staff-activity-detail-actions">
             {showAttendanceConfiguration ? <AttendanceSessionDetails sessions={selected.sessions} /> : <>
               <ActivityRemoval activity={selected} actorId={data.user.id} cancel />
             </>}
@@ -558,6 +533,8 @@ export function UserWorkspace({ data, view, activityId, showUpcoming = false, at
           {isStudentRole(data.user.role) && <ActivityAttendanceTest key={`${selected.id}:${selected.registrationStatus}:${attendanceProof?.proof ?? ''}`}
             student={student} activity={selected} serverTime={data.serverTime} initialProof={attendanceProof} />}
           {staffList && <ActivityAssignments activity={selected}
+            manager={selected.ownerId === data.user.id}
+            canCompleteOwn={!['draft', 'cancelled', 'issues'].includes(selected.status)}
             canComplete={selected.ownerId === data.user.id && !['draft', 'cancelled', 'issues'].includes(selected.status)} />}
         </div>}
 
@@ -571,7 +548,13 @@ export function UserWorkspace({ data, view, activityId, showUpcoming = false, at
 
         {view === 'evidence' && <div className="evidence-layout"><section className="surface evidence-form"><h2>Nộp minh chứng</h2><p className="field-hint">Hoạt động cộng đồng ngoài hệ thống.</p><fieldset disabled><div className="field"><label htmlFor="evidence-name">Tên hoạt động</label><input id="evidence-name" /></div><div className="field"><label htmlFor="evidence-organization">Đơn vị tổ chức</label><input id="evidence-organization" /></div><div className="field"><label htmlFor="evidence-date">Ngày tham gia</label><input id="evidence-date" type="date" /></div><div className="field"><label htmlFor="evidence-description">Mô tả hoạt động</label><textarea id="evidence-description" rows={3} /></div><div className="field"><label htmlFor="evidence-file">Tệp minh chứng</label><input id="evidence-file" type="file" accept=".jpg,.jpeg,.png,.pdf" /><p className="field-hint">JPG, JPEG, PNG hoặc PDF · Tối đa 10 MB</p></div></fieldset><button className="button button-primary" disabled>Nộp minh chứng</button></section><EvidenceRecords items={data.evidence} /></div>}
 
-        {view === 'tasks' && <>{tasks.length ? tasks.map((task) => <article className="surface task-card" key={task.id}><div className="activity-card-top"><h2>{task.name}</h2><span className="status-label" data-status={task.status}>{statusLabels[task.status] ?? 'Chưa xác định'}</span></div><p>{task.activity}</p><div className="activity-card-actions"><button className="button button-primary" disabled>Bắt đầu</button><button className="button button-outline" disabled>Báo hoàn thành</button></div></article>) : <div className="surface workspace-empty"><h2>Chưa có nhiệm vụ được giao</h2></div>}</>}
+        {view === 'tasks' && <>{tasks.length ? tasks.map((task) => <article className="surface task-card" key={task.id}>
+          <div className="activity-card-top"><h2>{task.name}</h2><span className="status-label" data-status={task.status}>{statusLabels[task.status] ?? 'Chưa xác định'}</span></div>
+          <div className="task-card-context">{task.activity} ·{' '}
+            <TaskCompletion activityId={task.activityId} activityTitle={task.activityTitle} taskId={task.id} name={task.name} status={task.status} description={task.description}
+              type={task.type} startAt={task.startAt} endAt={task.endAt} enabled={task.canComplete} />
+          </div>
+        </article>) : <div className="surface workspace-empty"><h2>Chưa có nhiệm vụ được giao</h2></div>}</>}
 
         {view === 'profile' && <div className="profile-layout">
           <PersonalProfile user={data.user} />

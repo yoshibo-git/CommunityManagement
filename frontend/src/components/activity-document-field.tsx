@@ -5,15 +5,20 @@ import { DialogCloseButton } from './dialog-close-button';
 import { useId, useRef, useState } from 'react';
 import { Icon } from './icon';
 import { useToast } from './toast';
+import { taskEvidenceMaxMiB } from '@/lib/task-evidence-limits';
 
 export type ActivityDocument = { file: File; url: string };
 
 type PreviewSheet = { name: string; rows: string[][]; truncated: boolean };
+const browserPreviewTypes: Record<string, string> = {
+  '.pdf': 'application/pdf', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp',
+};
 
-export async function requestActivitySpreadsheet<T>(file: File, preview = false): Promise<T> {
+export async function requestActivitySpreadsheet<T>(file: File, preview = false, evidence = false): Promise<T> {
   const form = new FormData();
-  form.set('plan', file);
-  const response = await fetch(`/api/backend/activities/spreadsheet${preview ? '?preview=1' : ''}`, { method: 'POST', body: form });
+  form.set(evidence ? 'evidence' : 'plan', file);
+  const endpoint = evidence ? 'evidence-spreadsheet-preview' : `spreadsheet${preview ? '?preview=1' : ''}`;
+  const response = await fetch(`/api/backend/activities/${endpoint}`, { method: 'POST', body: form });
   if (!response.ok) {
     const failure = await response.json().catch(() => null) as { message?: unknown } | null;
     throw new Error(typeof failure?.message === 'string' ? failure.message : 'Không thể đọc tệp Excel.');
@@ -21,11 +26,13 @@ export async function requestActivitySpreadsheet<T>(file: File, preview = false)
   return response.json() as Promise<T>;
 }
 
-export function ActivityDocumentField({ label, documentLabel, savedName, savedUrl, selected, removed, onSelect, onRemove, onReadPlan, readingPlan }: {
+export function ActivityDocumentField({ label, documentLabel, savedName, savedUrl, selected, removed, onSelect, onRemove, onReadPlan, readingPlan,
+  evidence = false, disabled = false }: {
   label: string; documentLabel: string; savedName?: string | null; savedUrl?: string | null;
   selected: ActivityDocument | null; removed: boolean;
   onReadPlan?: (file: File) => void; readingPlan?: boolean;
   onSelect: (document: ActivityDocument | null) => void; onRemove: () => void;
+  evidence?: boolean; disabled?: boolean;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const previewDialog = useRef<HTMLDialogElement>(null);
@@ -36,6 +43,12 @@ export function ActivityDocumentField({ label, documentLabel, savedName, savedUr
   const [previewName, setPreviewName] = useState('');
   const name = selected?.file.name ?? (removed ? '' : savedName ?? '');
   const pdf = /\.pdf$/i.test(name);
+  const image = evidence && /\.(jpe?g|png|webp)$/i.test(name);
+  const openInBrowser = pdf || image;
+  const officeDownload = evidence && /\.(docx?|pptx?)$/i.test(name);
+  const accept = evidence ? '.doc,.docx,.xls,.xlsx,.ppt,.pptx,.pdf,.jpg,.jpeg,.png,.webp' : '.pdf,.xls,.xlsx';
+  const hint = evidence ? 'Word, Excel, PowerPoint, PDF hoặc ảnh JPG, PNG, WebP' : 'PDF, XLS hoặc XLSX';
+  const maxMiB = evidence ? taskEvidenceMaxMiB : 5;
   const preview = selected?.url ?? (!removed && savedUrl ? savedUrl + (pdf ? '?preview=1' : '') : null);
 
   async function openSpreadsheet() {
@@ -48,44 +61,49 @@ export function ActivityDocumentField({ label, documentLabel, savedName, savedUr
         if (!response.ok) throw new Error('Không thể tải tệp để xem trước.');
         file = new File([await response.blob()], name);
       }
-      const result = await requestActivitySpreadsheet<{ sheets: PreviewSheet[] }>(file, true);
+      const result = await requestActivitySpreadsheet<{ sheets: PreviewSheet[] }>(file, true, evidence);
       setSheets(result.sheets);
       setPreviewName(name);
       previewDialog.current?.showModal();
     } catch (error) {
-      toast('error', error instanceof Error ? error.message : 'Không thể mở bản xem trước.');
+      toast('error', error instanceof Error ? error.message : 'Không thể mở bản xem trước.', input.current?.closest('dialog'));
     } finally { setLoadingPreview(false); }
   }
 
   return <div className="field">
     <span className="field-label">{label}</span>
-    <input ref={input} type="file" hidden accept=".pdf,.xls,.xlsx" aria-label={`Chọn tệp ${documentLabel}`} onChange={(event) => {
+    <input ref={input} type="file" hidden accept={accept} disabled={disabled} aria-label={`Chọn tệp ${documentLabel}`} onChange={(event) => {
       const file = event.target.files?.[0];
       event.target.value = '';
       if (!file) return;
-      if (!/\.(pdf|xls|xlsx)$/i.test(file.name) || !file.size || file.size > 5 * 1024 * 1024) {
-        toast('error', 'Chọn tệp PDF, XLS hoặc XLSX hợp lệ, tối đa 5 MB.');
+      const extension = file.name.slice(file.name.lastIndexOf('.')).toLowerCase();
+      if (!accept.split(',').includes(extension) || !file.size || file.size > maxMiB * 1024 * 1024) {
+        toast('error', `Chọn tệp ${hint} hợp lệ, tối đa ${maxMiB} MB.`, input.current?.closest('dialog'));
         return;
       }
-      onSelect({ file, url: URL.createObjectURL(/\.pdf$/i.test(file.name) ? file.slice(0, file.size, 'application/pdf') : file) });
+      const mime = browserPreviewTypes[extension];
+      onSelect({ file, url: URL.createObjectURL(mime ? file.slice(0, file.size, mime) : file) });
     }} />
     <div className="activity-plan-upload">
       <input aria-label={`Tên tệp ${documentLabel}`} readOnly value={name} placeholder={`Chọn tệp ${documentLabel}`} title={name} />
       <div className="activity-file-actions">
         <button type="button" className="button button-outline" aria-label={`Tải lên tệp ${documentLabel}`} title="Tải lên"
+          disabled={disabled}
           onClick={() => input.current?.click()}><Icon name="upload" /></button>
-        {preview && pdf ? <a className="button button-outline" href={preview} aria-label={`Xem tệp ${documentLabel}`} title="Xem"
+        {preview && openInBrowser ? <a className="button button-outline" href={preview} aria-label={`Xem tệp ${documentLabel}`} title="Xem"
           target="_blank" rel="noopener noreferrer"><Icon name="eye" /></a>
+          : preview && officeDownload ? <a className="button button-outline" href={preview} download={name}
+            aria-label={`Tải xuống tệp ${documentLabel}`} title="Tải xuống để mở tệp"><Icon name="download" /></a>
           : <button type="button" className="button button-outline" aria-label={`Xem tệp ${documentLabel}`} title="Xem"
             disabled={!preview || loadingPreview} aria-busy={loadingPreview} onClick={() => void openSpreadsheet()}><Icon name="eye" /></button>}
-        <button type="button" className="button button-outline activity-danger" aria-label={`Gỡ tệp ${documentLabel}`} title="Gỡ" disabled={!name}
+        <button type="button" className="button button-outline activity-danger" aria-label={`Gỡ tệp ${documentLabel}`} title="Gỡ" disabled={disabled || !name}
           onClick={() => { if (selected) onSelect(null); else onRemove(); }}><Icon name="close" /></button>
         {onReadPlan && <button type="button" className="button button-outline" aria-label="Đọc tệp kế hoạch"
           title="Đọc tệp kế hoạch Excel theo mẫu" disabled={!selected || !/\.xlsx$/i.test(name) || readingPlan}
           aria-busy={readingPlan} onClick={() => { if (selected) onReadPlan(selected.file); }}><Icon name="check" /></button>}
       </div>
     </div>
-    <p className="field-hint">PDF, XLS hoặc XLSX · Tối đa 5 MB</p>
+    <p className="field-hint">{hint} · Tối đa {maxMiB} MB</p>
     <dialog ref={previewDialog} className="surface face-guide activity-spreadsheet-dialog" aria-labelledby={previewTitle}>
       <div className="activity-detail-section-heading">
         <h2 id={previewTitle}>Xem trước {previewName}</h2>

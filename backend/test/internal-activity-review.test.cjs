@@ -310,14 +310,30 @@ test('accounts and activities present before migration retain access', async () 
   await response('POST', `activities/${legacy.id_hoat_dong}/unregister`, 'legacyStudent', {});
 });
 
+test('staff can submit an activity before configuring its attendance sessions', async () => {
+  const request = submitted('khoa', details(3));
+  const created = await response('POST', activities, 'staff', upload({ ...request, attendanceSessions: undefined }));
+  assert.ok(created.reviewId);
+  const draft = await editor(created.id);
+  assert.equal(draft.requiresCheckout, true);
+  assert.equal(await db.phien_diem_danh.count({ where: { chi_tiet_hoat_dong: { id_hoat_dong: created.id } } }), 0);
+  const draftSessionsUrl = `activities/${created.id}/attendance-sessions/draft`;
+  const [checkIn, checkOut] = request.attendanceSessions;
+  await response('POST', draftSessionsUrl, 'staff', { sessions: [checkIn, { ...checkOut, endAt: checkOut.startAt }] }, 400);
+  assert.equal(await db.phien_diem_danh.count({ where: { chi_tiet_hoat_dong: { id_hoat_dong: created.id } } }), 0);
+  await response('POST', draftSessionsUrl, 'staff', { sessions: [checkIn] });
+  assert.equal((await editor(created.id)).reviewStatus, 'pending');
+  await decide(created.reviewId, 'facultyA', 'approved');
+  const failure = await publish(created.id, {}, 400);
+  assert.match(failure.message, /Cấu hình cả phiên Check-in và Check-out trước khi công bố/);
+});
+
 test('submission, history, notification and publication require the approved version', async () => {
   await response('POST', activities, 'staff', { ...details(), publish: true }, 400);
   await response('POST', activities, 'staff', { ...details() }, 400);
   const request = submitted('khoa');
   await response('POST', activities, 'staff', request, 400);
   const [checkInConfig, checkOutConfig] = request.attendanceSessions;
-  await response('POST', activities, 'staff', upload({ ...request, attendanceSessions: undefined }), 400);
-  await response('POST', activities, 'staff', upload({ ...request, attendanceSessions: [checkInConfig] }), 400);
   const invalidTime = instant(Date.parse(request.startAt) + 3 * 60000);
   await response('POST', activities, 'staff', upload({ ...request, startAt: invalidTime }), 400);
   await response('POST', activities, 'staff', upload({

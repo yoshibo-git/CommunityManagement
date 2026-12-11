@@ -1,0 +1,77 @@
+const assert = require('node:assert/strict');
+const test = require('node:test');
+const { mkdtemp, readFile, rmdir, unlink } = require('node:fs/promises');
+const { tmpdir } = require('node:os');
+const { join } = require('node:path');
+const { ActivitiesService } = require('../dist/modules/activities/activities.service');
+const { readTaskEvidence, taskEvidenceLimit } = require('../dist/modules/activities/activity-image');
+
+test('the assignee and staff owner need evidence to complete a task', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'community-task-evidence-'));
+  const previousDirectory = process.env.ACTIVITY_IMAGE_DIR;
+  process.env.ACTIVITY_IMAGE_DIR = directory;
+  const evidencePath = join(directory, 'task-9.evidence');
+  t.after(async () => {
+    if (previousDirectory === undefined) delete process.env.ACTIVITY_IMAGE_DIR;
+    else process.env.ACTIVITY_IMAGE_DIR = previousDirectory;
+    await unlink(evidencePath).catch((error) => { if (error.code !== 'ENOENT') throw error; });
+    await rmdir(directory);
+  });
+  const buffer = Buffer.alloc(taskEvidenceLimit);
+  buffer.write('%PDF-1.4\nproof');
+  const evidence = { originalname: 'minh-chung.pdf', mimetype: 'application/pdf', buffer };
+  const task = { status: 'assigned', assignee: 8 };
+  let updates = 0;
+  const tx = {
+    $queryRaw: async () => [],
+    hoat_dong: { findUnique: async () => ({
+      id_nguoi_tao: 4, trang_thai: 'progress', chi_tiet_hoat_dong: { id_chi_tiet_hoat_dong: 2 },
+    }) },
+    phan_cong_nhiem_vu: {
+      async findFirst({ where }) {
+        assert.equal(where.id_chi_tiet_hoat_dong, 2);
+        if (where.id_nguoi_dung !== undefined && where.id_nguoi_dung !== task.assignee) return null;
+        return { trang_thai: task.status };
+      },
+      async update({ where, data }) {
+        assert.deepEqual(where, { id_phan_cong: 9 });
+        task.status = data.trang_thai;
+        updates++;
+      },
+    },
+  };
+  const service = new ActivitiesService({ runInTransaction: (run) => run(tx) }, { lockForWrite: async () => {} });
+  await assert.rejects(service.completeTask({ role: 'can_bo_khoa', id: 7 }, 1, 9), { status: 404 });
+  await assert.rejects(service.completeTask({ role: 'staff', id: 5 }, 1, 9), { status: 404 });
+  await assert.rejects(service.completeTask({ role: 'can_bo_khoa', id: 8 }, 1, 9), { status: 400 });
+  await assert.rejects(service.completeTask({ role: 'can_bo_khoa', id: 8 }, 1, 9, { ...evidence, buffer: Buffer.from('invalid') }), { status: 400 });
+  await assert.rejects(service.completeTask({ role: 'can_bo_khoa', id: 8 }, 1, 9, { ...evidence, buffer: Buffer.concat([buffer, Buffer.from([0])]) }), { status: 400 });
+  assert.equal(updates, 0);
+  assert.equal((await service.completeTask({ role: 'can_bo_khoa', id: 8 }, 1, 9, evidence)).status, 'completed');
+  assert.deepEqual(await readFile(evidencePath), evidence.buffer);
+  await service.completeTask({ role: 'can_bo_khoa', id: 8 }, 1, 9);
+  assert.equal(updates, 1);
+  task.status = 'assigned';
+  const spreadsheet = {
+    originalname: 'minh-chung.xlsx',
+    mimetype: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    buffer: await readFile(join(__dirname, '../../frontend/templates/mau_ke_hoach.xlsx')),
+  };
+  const preview = service.previewEvidenceSpreadsheet({ role: 'can_bo_khoa', id: 8 }, { ...spreadsheet, buffer: Buffer.from(spreadsheet.buffer) });
+  assert.ok(preview.sheets.length > 0);
+  await assert.rejects(service.readSpreadsheet({ role: 'can_bo_khoa', id: 8 }, spreadsheet, false), { status: 403 });
+  await assert.rejects(service.completeTask({ role: 'staff', id: 4 }, 1, 9, { ...spreadsheet, buffer: evidence.buffer }), { status: 400 });
+  assert.equal((await service.completeTask({ role: 'staff', id: 4 }, 1, 9, spreadsheet)).status, 'completed');
+  assert.deepEqual(await readFile(evidencePath), spreadsheet.buffer);
+  assert.deepEqual(await readTaskEvidence(9), { data: spreadsheet.buffer, mime: spreadsheet.mimetype, name: 'minh-chung-9.xlsx' });
+  assert.equal(updates, 2);
+  const reader = new ActivitiesService({ phan_cong_nhiem_vu: { async findFirst({ where }) {
+    assert.equal(where.trang_thai, 'completed');
+    assert.equal(where.chi_tiet_hoat_dong.id_hoat_dong, 1);
+    return where.OR.some((entry) => entry.id_nguoi_dung === 8 ||
+      entry.chi_tiet_hoat_dong?.hoat_dong.id_nguoi_tao === 4) ? { id_phan_cong: 9 } : null;
+  } } }, {});
+  await assert.rejects(reader.taskEvidence({ role: 'can_bo_khoa', id: 7 }, 1, 9), { status: 404 });
+  assert.equal((await reader.taskEvidence({ role: 'can_bo_khoa', id: 8 }, 1, 9)).name, 'minh-chung-9.xlsx');
+  assert.equal((await reader.taskEvidence({ role: 'staff', id: 4 }, 1, 9)).name, 'minh-chung-9.xlsx');
+});

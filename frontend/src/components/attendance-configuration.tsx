@@ -11,6 +11,21 @@ import { useToast } from './toast';
 import { DateTimeField } from './date-time-field';
 
 const types = ['check_in', 'check_out'] as const;
+type SessionType = (typeof types)[number];
+const labels = { check_in: 'Check-in', check_out: 'Check-out' };
+
+export function AttendanceSessionFields({ type, session, disabled, onChange }: {
+  type: SessionType; session?: SystemActivity['sessions'][number]; disabled?: boolean; onChange?: () => void;
+}) {
+  return <fieldset className="attendance-session-fields" disabled={disabled}>
+    <legend>{labels[type]}</legend>
+    <DateTimeField label="Bắt đầu" name={type + '-start'} defaultValue={session?.startAt} required onChange={onChange} />
+    <DateTimeField label="Kết thúc" name={type + '-end'} defaultValue={session?.endAt} required onChange={onChange} />
+    <label className="field attendance-radius">Bán kính GPS (m)
+      <input type="number" name={type + '-radius'} min="30" max="1000" defaultValue={session?.radius ?? 100} required onChange={onChange} />
+    </label>
+  </fieldset>;
+}
 const sessionDate = new Intl.DateTimeFormat('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', dateStyle: 'short' });
 const sessionTime = new Intl.DateTimeFormat('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', timeStyle: 'short' });
 const formatCountdown = (ms: number) => {
@@ -133,7 +148,9 @@ export function AttendanceConfiguration({ activity, serverTime }: { activity: Sy
     : `Còn ${sessionStart === null ? 'hh:mm:ss' : formatCountdown(sessionStart - now)} để bắt đầu điểm danh`;
   const qrMessage = liveQr ? `Mã còn hiệu lực ${formatCountdown(liveQr.validUntil - (clock ?? now))}`
     : paused || finished || (awaitingReview && !session) ? null : 'Chưa có mã QR cho phiên này.';
-  const canEdit = (!draft || !!activity.startAt) && !endedCheckIn && (!paused || now < activityEnd) &&
+  const canEditDraft = (target?: SystemActivity['sessions'][number]) => !!activity.startAt &&
+    Date.parse(activity.startAt) > now && (!target || (target.status === 'scheduled' && !!target.revision));
+  const canEdit = draft ? canEditDraft(session) : !endedCheckIn && (!paused || now < activityEnd) &&
     (!awaitingReview || now < checkoutDeadline) &&
     (!session || (session.status === 'scheduled' && (draft || Date.parse(session.startAt) > now) && !!session.revision));
 
@@ -175,6 +192,80 @@ export function AttendanceConfiguration({ activity, serverTime }: { activity: Sy
     }
   }
 
+  const draftSessions = types.map((item) => ({
+    type: item,
+    saved: activity.sessions.find((entry) => entry.type === item && !cancelledRevisions.has(entry.revision ?? '')),
+  }));
+  async function saveDraft(form: FormData) {
+    if (pending || refreshing) return;
+    const sessions = [];
+    for (const { type: item, saved } of draftSessions) {
+      if (!canEditDraft(saved)) continue;
+      const startAt = String(form.get(item + '-start') ?? '');
+      const endAt = String(form.get(item + '-end') ?? '');
+      const radius = Number(form.get(item + '-radius'));
+      if (!startAt && !endAt && !saved) continue;
+      if (!Number.isFinite(Date.parse(startAt)) || !Number.isFinite(Date.parse(endAt)) ||
+        !Number.isInteger(radius) || radius < 30 || radius > 1000) {
+        toast('error', `Nhập đủ thời gian và bán kính từ 30 đến 1.000 m cho phiên ${labels[item]}.`);
+        return;
+      }
+      if (saved && Date.parse(startAt) === Date.parse(saved.startAt) && Date.parse(endAt) === Date.parse(saved.endAt) &&
+        radius === (saved.radius ?? 100)) continue;
+      sessions.push({ type: item, startAt, endAt, radius, revision: saved?.revision });
+    }
+    if (!sessions.length) {
+      toast('info', 'Chưa có cấu hình phiên điểm danh cần lưu.');
+      return;
+    }
+    setPending(true);
+    try {
+      const response = await fetch(`/api/backend/activities/${activity.id}/attendance-sessions/draft`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sessions }),
+      });
+      if (!response.ok) {
+        const { message } = await response.json() as { message?: string };
+        toast('error', message ?? 'Không thể lưu cấu hình phiên điểm danh.');
+        return;
+      }
+      toast('success', 'Đã lưu cấu hình phiên điểm danh.');
+      startTransition(() => router.refresh());
+    } catch {
+      toast('error', 'Không thể xác nhận kết quả. Vui lòng tải lại để kiểm tra.');
+    } finally {
+      setPending(false);
+    }
+  }
+
+  const cancelConfirmation = <dialog ref={cancelDialog} className="surface face-guide" aria-labelledby={cancelTitleId}
+    onCancel={(event) => { if (pending) event.preventDefault(); }}>
+    <h2 id={cancelTitleId}>Xác nhận hủy phiên</h2>
+    <p>Bạn có muốn hủy phiên {labels[type]} đã cấu hình?</p>
+    <div className="face-guide-actions">
+      <button type="button" className="button button-outline" disabled={pending} onClick={() => cancelDialog.current?.close()}>Giữ phiên</button>
+      <button type="button" className="button button-outline activity-danger" disabled={!canEdit || pending || refreshing}
+        onClick={() => void submit()}>{pending ? 'Đang hủy…' : 'Hủy phiên'}</button>
+    </div>
+  </dialog>;
+
+  if (draft) return <form className="surface editor-fields" noValidate onSubmit={(event) => {
+    event.preventDefault();
+    void saveDraft(new FormData(event.currentTarget));
+  }}>
+    <div className="activity-detail-section-heading"><h2>Cấu hình phiên điểm danh</h2></div>
+    <div className="editor-grid">
+      {draftSessions.map(({ type: item, saved }) => {
+        const editable = canEditDraft(saved);
+        return <AttendanceSessionFields key={`${item}:${saved?.revision ?? ''}`} type={item}
+          session={saved} disabled={!editable || pending || refreshing} />;
+      })}
+      <div className="face-guide-actions full-width">
+        <button type="submit" className="button button-primary"
+          disabled={pending || refreshing || !draftSessions.some(({ saved }) => canEditDraft(saved))}>{pending ? 'Đang lưu…' : 'Lưu'}</button>
+      </div>
+    </div>
+  </form>;
+
   return <div className="activity-detail-grid attendance-configuration-grid">
     <section className="surface activity-detail">
       <div className="activity-detail-section-heading"><h2>Cấu hình phiên điểm danh</h2></div>
@@ -195,16 +286,7 @@ export function AttendanceConfiguration({ activity, serverTime }: { activity: Sy
           <button type="submit" className="button button-primary" disabled={!canEdit || pending || refreshing}>{checkoutExpired ? 'Đã kết thúc' : 'Lưu'}</button>
         </div>}
       </form>
-      <dialog ref={cancelDialog} className="surface face-guide" aria-labelledby={cancelTitleId}
-        onCancel={(event) => { if (pending) event.preventDefault(); }}>
-        <h2 id={cancelTitleId}>Xác nhận hủy phiên</h2>
-        <p>Bạn có muốn hủy phiên {type === 'check_in' ? 'Check-in' : 'Check-out'} đã cấu hình?</p>
-        <div className="face-guide-actions">
-          <button type="button" className="button button-outline" disabled={pending} onClick={() => cancelDialog.current?.close()}>Giữ phiên</button>
-          <button type="button" className="button button-outline activity-danger" disabled={!canEdit || pending || refreshing}
-            onClick={() => void submit()}>{pending ? 'Đang hủy…' : 'Hủy phiên'}</button>
-        </div>
-      </dialog>
+      {cancelConfirmation}
     </section>
     {!draft && <section className="surface activity-detail">
       <div className="activity-detail-section-heading"><h2>Mã QR điểm danh</h2></div>

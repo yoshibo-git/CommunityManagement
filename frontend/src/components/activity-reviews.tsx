@@ -4,13 +4,13 @@ import { DialogCloseButton } from './dialog-close-button';
 
 import Link from 'next/link';
 import { BackLink } from './back-link';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ActivityAttendanceResults } from './activity-attendance-results';
 import { OngoingActivityAction } from './ongoing-activity-action';
 import { Icon } from './icon';
 import { SelectField } from './select-field';
 import { useToast } from './toast';
-import { automaticActivityCompletion, officerReviewsUrl, type SystemActivity } from '@/lib/workspace';
+import { automaticActivityCompletion, formatActivityDay, officerReviewsUrl, titleWithDates, type SystemActivity } from '@/lib/workspace';
 
 type Review = {
   id_yeu_cau_duyet: number; id_hoat_dong: number; lan_gui: number; trang_thai: string;
@@ -26,17 +26,10 @@ type Detail = Omit<Review, 'startAt' | 'endAt'> & {
 };
 const labels: Record<string, string> = { pending: 'Chờ xét duyệt', approved: 'Đã duyệt', rejected: 'Từ chối', khoa: 'Khoa', khoa_hoc: 'Khóa học', toan_truong: 'Toàn trường' };
 const date = new Intl.DateTimeFormat('vi-VN', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Asia/Ho_Chi_Minh' });
-const day = new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Asia/Ho_Chi_Minh' });
 const tabs = { publication: 'Duyệt công bố', completion: 'Duyệt hoàn thành', history: 'Lịch sử xét duyệt' } as const;
 const reviewsUrl = '/system?view=reviews';
 const searchKey = (value: string) => value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/đ/g, 'd');
-function titleWithDates(name: string, startAt: string | null, endAt: string | null) {
-  if (!startAt) return name;
-  const startDay = day.format(new Date(startAt));
-  const endDay = endAt ? day.format(new Date(endAt)) : startDay;
-  return `${name} [${startDay === endDay ? startDay : `${startDay} - ${endDay}`}]`;
-}
-const dateKey = (value: string) => day.format(new Date(value)).split('/').reverse().join('-');
+const dateKey = (value: string) => formatActivityDay(value).split('/').reverse().join('-');
 
 function ReviewSubmission({ attempt, sentAt, publication = false }: { attempt: number; sentAt: string; publication?: boolean }) {
   return <p className="field-hint">Lần gửi {attempt}{publication ? ' công bố' : ''} · <time dateTime={sentAt}>{date.format(new Date(sentAt))}</time></p>;
@@ -49,7 +42,7 @@ function ReviewDocument({ label, name, url }: { label: string; name: string | nu
     <div className="review-attachment-name">
       <h3>{label}</h3>
       {!name && <p className="field-hint">Chưa đính kèm</p>}
-      {name && !canPreview && <p className="field-hint">Tải xuống để mở tệp Excel.</p>}
+      {name && !canPreview}
     </div>
     {name && <div className="review-attachment-actions">
       {canPreview ? <a className="button button-outline" href={`${url}?preview=1`} target="_blank" rel="noreferrer"
@@ -61,7 +54,10 @@ function ReviewDocument({ label, name, url }: { label: string; name: string | nu
   </li>;
 }
 
-export function ActivityReviews({ reviewId, officer, historyOnly = false, activities, tab, embedded = false }: { reviewId: number | null; officer: boolean; historyOnly?: boolean; activities: SystemActivity[] | null; tab: keyof typeof tabs; embedded?: boolean }) {
+export function ActivityReviews({ reviewId, officer, historyOnly = false, activities, tab, embedded = false, workspaceNavigation }: {
+  reviewId: number | null; officer: boolean; historyOnly?: boolean; activities: SystemActivity[] | null;
+  tab: keyof typeof tabs; embedded?: boolean; workspaceNavigation?: ReactNode;
+}) {
   const [list, setList] = useState<Review[]>();
   const [search, setSearch] = useState('');
   const [activityDate, setActivityDate] = useState('');
@@ -146,6 +142,7 @@ export function ActivityReviews({ reviewId, officer, historyOnly = false, activi
   });
   return <div className={embedded ? 'activity-reviews' : 'container system-workspace activity-reviews'}>
     {reviewId !== null && <BackLink href={(embedded ? officerReviewsUrl : reviewsUrl) + (historyOnly || (officer && item && item.trang_thai !== 'pending') ? '&tab=history' : '')}>Quay lại danh sách hoạt động</BackLink>}
+    {workspaceNavigation}
     {(!embedded || reviewId !== null) && <div className={reviewId === null ? 'workspace-heading' : 'workspace-heading review-detail-heading'}><h1>{reviewId === null && officer ? 'Hoạt động' : 'Xét duyệt hoạt động'}</h1>
       {reviewId === null && !officer && <Link className="button button-outline" href="/system?view=activities">Quản lý hoạt động</Link>}
     </div>}

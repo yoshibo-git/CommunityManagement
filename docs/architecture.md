@@ -210,7 +210,7 @@ Dùng một nguồn backend constants/validator thống nhất; frontend chỉ s
 | Điều hành phiên/rà soát điểm danh | `staff` active hoặc `leader` active được ủy quyền | Operator policy và hoạt động hiện hành; không fallback tự động do leader bị khóa |
 | Cấu hình phiên, báo sự cố, kết thúc hoạt động đang diễn ra | Mọi `staff` active | Kiểm lại session, vai trò và trạng thái `progress` trong transaction. Cấu hình và báo sự cố chỉ trong khung giờ diễn ra. Kết thúc được phép từ giờ bắt đầu, kể cả khi trạng thái còn `progress` sau giờ kết thúc. Không yêu cầu sở hữu hoạt động. |
 | Cấu hình phiên, tiếp tục, kết thúc hoạt động đang tạm ngưng | Mọi `staff` active | Kiểm lại session, vai trò và trạng thái `pending_issues` trong transaction. Cấu hình và tiếp tục chỉ trong khung giờ diễn ra. Kết thúc chuyển sang `issues`. |
-| Cấu hình phiên trước khi hoạt động bắt đầu | `staff` active sở hữu hoạt động | Bản nháp đã lưu lịch và vị trí ghim có thể cấu hình phiên. Khi còn ở `draft`, bộ đếm và QR không hoạt động. Phiên đã lưu được giữ khi công bố. Sau công bố, hoạt động ở `published` hoặc `pending` và chưa tới giờ bắt đầu. |
+| Cấu hình phiên trước khi hoạt động bắt đầu | `staff` active sở hữu hoạt động | Bản nháp đã lưu lịch và vị trí ghim có thể cấu hình phiên, kể cả khi hồ sơ đang chờ xét duyệt. Khi còn ở `draft`, bộ đếm và QR không hoạt động. Phiên đã lưu được giữ khi công bố. Sau công bố, hoạt động ở `published` hoặc `pending` và chưa tới giờ bắt đầu. |
 | Đăng ký/tự hủy/xác nhận điểm danh | `sinh_vien` active | Đúng chủ thể, đăng ký, deadline, GPS/FaceIO proof |
 | Nộp/rút minh chứng | `sinh_vien` active | Owner và `pending` |
 | Duyệt minh chứng | `staff` active theo phạm vi quản lý | Không tự duyệt, hồ sơ `pending` |
@@ -269,7 +269,7 @@ pending_completed --review/finalize--> completed    (terminal)
 ```
 
 - Publish cần `chi_tiet_hoat_dong` hợp lệ (start/end, địa điểm, tọa độ), ít nhất một nhiệm vụ và đủ số lượng `leader` theo quyết định đã duyệt. **Số lượng leader/hoạt động chưa xác nhận nghiệp vụ** trước khi khóa guard.
-- Khi tạo và gửi xét duyệt hoạt động mới, gửi cấu hình cả phiên Check-in và Check-out cùng lịch và vị trí ghim. Hoạt động và hai phiên được ghi trong cùng transaction. Với bản nháp cũ chưa có đủ hai thời điểm, chưa tạo `chi_tiet_hoat_dong`.
+- Khi tạo và gửi xét duyệt hoạt động mới, có thể gửi hồ sơ trước khi hoàn tất cấu hình phiên điểm danh. Các phiên gửi kèm được ghi trong cùng transaction với hoạt động. Hoạt động mới cần có cả phiên Check-in và Check-out trước khi công bố. Với bản nháp cũ chưa có đủ hai thời điểm, chưa tạo `chi_tiet_hoat_dong`.
 - Sinh viên đăng ký/tự hủy chỉ khi `now < startOfLocalDay(D−1)` với D là ngày bắt đầu hoạt động, và trạng thái cho phép theo spec (`published`). Scheduler trễ không gia hạn.
 - Sửa start sau publish: **cả** `oldStart-now >= 48h` và `newStart-now >= 48h` theo thời lượng thực. Nhiệm vụ BTC bất biến; nếu lịch mới xung đột khoảng nhiệm vụ thì từ chối, không tự sửa nhiệm vụ.
 - Kết thúc sớm không ghi đè `chi_tiet_hoat_dong.thoi_gian_ket_thuc` cấu hình. Auto-finalize dựa trên ngày sau ngày kết thúc đã cấu hình. `cancelled/issues` không tự tính điểm nội bộ.
@@ -673,6 +673,8 @@ Staff dùng `POST /api/v1/activities/spreadsheet` với tệp multipart `plan` t
 
 #### 14.4.1. UI-ASG-01 — Nhiệm vụ của tôi / Quản lý nhiệm vụ
 
+**Xác nhận trực tiếp:** Người được giao đang active có thể xác nhận nhiệm vụ của chính mình. Staff sở hữu hoạt động có thể xác nhận hộ. Cả hai bấm loại nhiệm vụ để mở chi tiết và tải minh chứng Word, Excel, PowerPoint, PDF hoặc ảnh JPG, PNG, WebP tối đa 15 MB. `POST /api/v1/activities/:id/tasks/:taskId/complete` nhận multipart `evidence`, chỉ hoàn thành nhiệm vụ thuộc đúng hoạt động và hoạt động không ở `draft`, `cancelled` hoặc `issues`. File được lưu riêng tư theo ID phân công dưới khóa hoạt động trước khi cập nhật trạng thái.
+
 **UI:** danh sách `Nhiệm vụ của tôi` theo hoạt động, tên nhiệm vụ, hạn, trạng thái; tìm/lọc trạng thái và phân trang 10/trang. Màn chi tiết hiển thị mô tả, người được giao, thời gian bất biến, tiến độ và các nút hợp lệ `Bắt đầu`, `Báo hoàn thành`, `Xác nhận hoàn thành`, `Yêu cầu làm lại`. Không có nút `Hủy`, `Thay người`, `Xóa` hoặc sửa nội dung sau publish. Người được giao có thể tiếp tục xử lý theo hạn nhiệm vụ dù hoạt động đã kết thúc khi BR cho phép.
 
 **Server-side:** các trạng thái duy nhất `assigned → in_progress → pending_review → completed`, `pending_review → in_progress` khi yêu cầu làm lại. Assignee active được cập nhật tiến độ và báo hoàn thành; leader được phân công hợp lệ có quyền review nếu đạt policy, và khi tài khoản leader bị Admin khóa, `staff` active khác được review thay. Mọi transition lock/check state và quyền tại điểm ghi. `completed` không bị đảo theo activity; activity `cancelled/issues` không tự đổi assignment thành cancelled. Không có bảng lịch sử tiến độ; chỉ trạng thái hiện hành.
@@ -797,7 +799,7 @@ Luồng ghi kết quả có thể mở từ QR hoặc trực tiếp từ trang h
 
 #### 14.10.1. UI-NOT-01 — Chuông và danh sách thông báo
 
-**UI:** chuông có số chưa đọc; mở dropdown xem **5 mới nhất**; `Xem tất cả` mở rộng trong dropdown, tải **10 đầu**, cuộn tới gần cuối tải tiếp 10; spinner `Đang tải...`, retry giữ các item cũ. Nhấn một item đánh dấu đã đọc rồi điều hướng; `Đánh dấu tất cả đã đọc` ở đầu dropdown cập nhật cả bản ghi chưa tải. Không đánh dấu đọc chỉ vì mở chuông/cuộn; không có `Đánh dấu chưa đọc`, không xóa thông báo.
+**UI:** chuông có số chưa đọc; mở dropdown xem **5 mới nhất**; `Xem tất cả` mở rộng trong dropdown, tải **10 đầu**, cuộn tới gần cuối tải tiếp 10; spinner `Đang tải...`, retry giữ các item cũ. Thông báo chưa đọc hiển thị chữ xanh. Nhấn một thông báo đánh dấu riêng mục đó là đã đọc, đổi sang màu chữ mặc định, giảm số chưa đọc và điều hướng nếu có đích đến. Không đánh dấu đọc chỉ vì mở chuông/cuộn; không có `Đánh dấu chưa đọc`, không xóa thông báo.
 
 **Server-side:** chỉ read/update các bản ghi `nguoi_nhan_thong_bao` của current user; `da_doc false→true`, ghi `thoi_gian_doc` lần đầu, nhấn lại không ghi đè thời gian; stable cursor `(thoi_gian_tao DESC,id_thong_bao DESC)`, snapshot nội dung không sửa khi activity đổi; click đích kiểm lại quyền/availability và fallback phù hợp. Unread count từ toàn bộ recipient rows, không chỉ mười mục đã tải.
 

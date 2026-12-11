@@ -8,7 +8,7 @@ import { Prisma } from '../../generated/prisma/client';
 import { AuthService, isStudentRole, Principal } from '../auth/auth.service';
 import { AttendanceService } from '../attendance/attendance.service';
 import type { DraftDto } from './activities.controller';
-import { activityImageName, activityImageUrl, discardActivityImage, readActivityImage, storeActivityImage, type ActivityImageUpload } from './activity-image';
+import { activityImageName, activityImageUrl, discardActivityImage, readActivityImage, readTaskEvidence, storeActivityImage, storeTaskEvidence, taskEvidenceLimit, type ActivityImageUpload } from './activity-image';
 import { activityPlanName, activityPlanUrl, readActivityPlan, storeActivityPlan } from './activity-image';
 import { canFinalizeActivity, canReviewActivity, ctsvDepartmentCode, departmentReviewPositions, facultyReviewPositions, needsActivityReview, studentActivityScope, usesFacultyReview } from './activity-scope';
 import { planLookupKey, readActivityPlanFields, readActivitySpreadsheet } from './activity-plan-import';
@@ -127,7 +127,8 @@ export class ActivitiesService implements OnApplicationBootstrap, OnModuleDestro
       this.prisma.hoat_dong_khoa_hoc.findMany({ where: { id_hoat_dong: id }, orderBy: { id_khoa_hoc: 'asc' }, select: { id_khoa_hoc: true } }),
     ]);
     const cohortIds = cohorts.map(({ id_khoa_hoc }) => id_khoa_hoc);
-    const editable = row.trang_thai === 'draft' && latest?.trang_thai !== 'pending';
+    const editable = row.trang_thai === 'draft' && latest?.trang_thai !== 'pending' &&
+      (!detail || canPublishBeforeStart(detail.thoi_gian_bat_dau));
     const external = !needsActivityReview(row);
     const canPublish = editable && (external || (latest?.trang_thai === 'approved' &&
       (latest.anh_chup_ho_so as { version?: string } | null)?.version === revision({ row, savedDetail: detail ? savedDetail : null, cohortIds })));
@@ -156,7 +157,7 @@ export class ActivitiesService implements OnApplicationBootstrap, OnModuleDestro
     return { faculties, cohorts };
   }
   async readSpreadsheet(user: Principal, file: ActivityImageUpload | undefined, preview: boolean) {
-    if (user.role !== 'staff') throw new ForbiddenException();
+    if (user.role !== 'staff' && !(preview && assigneeRoles.includes(user.role))) throw new ForbiddenException();
     const sheets = readActivitySpreadsheet(file, preview);
     if (preview) return { sheets };
     const { faculty, cohorts, assignments, ...fields } = readActivityPlanFields(sheets);
@@ -185,6 +186,10 @@ export class ActivitiesService implements OnApplicationBootstrap, OnModuleDestro
       }),
     };
   }
+  previewEvidenceSpreadsheet(user: Principal, file?: ActivityImageUpload) {
+    if (!assigneeRoles.includes(user.role)) throw new ForbiddenException();
+    return { sheets: readActivitySpreadsheet(file, true, taskEvidenceLimit) };
+  }
   async plan(user: Principal, id: number) {
     if (user.role !== 'staff') throw new ForbiddenException();
     if (!Number.isSafeInteger(id) || id < 1 || id > 4294967295) throw new NotFoundException();
@@ -204,7 +209,7 @@ export class ActivitiesService implements OnApplicationBootstrap, OnModuleDestro
     if (!officer || officer.trang_thai !== 'active' || officer.vai_tro.ten_vai_tro !== user.role) throw new NotFoundException();
     const canReview = canReviewActivity(officer, submitted);
     if (forDecision && !canReview) throw new NotFoundException();
-    if (review.trang_thai === 'pending' && canReview) return review;
+    if (review.trang_thai === 'pending' && canReview && review.hoat_dong.trang_thai === 'draft') return review;
     const historicalDepartment = !forDecision && user.role === 'can_bo_chuc_nang' &&
       (officer.id_phong_ban !== ctsvDepartmentCode || canReviewActivity(officer, { pham_vi: 'toan_truong', id_khoa: null })) &&
       departmentalReviewScopes.includes(submitted.pham_vi ?? '') && review.thoi_gian_xu_ly !== null;
@@ -228,12 +233,13 @@ export class ActivitiesService implements OnApplicationBootstrap, OnModuleDestro
           { OR: ['khoa', 'khoa_hoc'].map((scope) => ({ anh_chup_ho_so: { path: '$.row.pham_vi', equals: scope } })) },
           { anh_chup_ho_so: { path: '$.row.id_khoa', equals: officer.id_khoa! } },
         ];
-        where.OR = [{ trang_thai: 'pending' }, history];
+        where.OR = [{ trang_thai: 'pending', hoat_dong: { trang_thai: 'draft' } }, history];
       } else {
         where.AND = [{ OR: departmentalReviewScopes.map((scope) => ({ anh_chup_ho_so: { path: '$.row.pham_vi', equals: scope } })) }];
         where.OR = [history];
         if (canReview) where.OR.unshift({
           trang_thai: 'pending',
+          hoat_dong: { trang_thai: 'draft' },
           OR: [
             { anh_chup_ho_so: { path: '$.row.pham_vi', equals: 'toan_truong' } },
             { AND: [
@@ -348,16 +354,15 @@ export class ActivitiesService implements OnApplicationBootstrap, OnModuleDestro
       });
       if (!draft) throw new NotFoundException();
       const review = draft.yeu_cau_duyet_hoat_dong[0];
-      if (draft.trang_thai === 'cancelled' && review?.trang_thai === 'rejected') return { removed: true };
+      const start = draft.chi_tiet_hoat_dong?.thoi_gian_bat_dau;
+      const expired = !!start && !canPublishBeforeStart(start);
+      if (draft.trang_thai === 'cancelled' && expired) return { removed: true };
       if (draft.trang_thai !== 'draft') throw new ConflictException({ code: 'STATE_CONFLICT', message: 'Chỉ có thể xóa bản nháp.' });
-      if (review) {
-        const start = draft.chi_tiet_hoat_dong?.thoi_gian_bat_dau;
-        if (review.trang_thai !== 'rejected' || !start || canPublishBeforeStart(start)) {
-          throw new ConflictException({ code: 'STATE_CONFLICT', message: 'Chỉ có thể gỡ hoạt động bị từ chối và đã hết hạn công bố.' });
-        }
+      if (expired) {
         await tx.hoat_dong.update({ where, data: { trang_thai: 'cancelled' } });
         return { removed: true };
       }
+      if (review) throw new ConflictException({ code: 'STATE_CONFLICT', message: 'Chỉ có thể gỡ hồ sơ đã hết hạn công bố.' });
       if (draft.id_de_xuat !== null || draft.ke_hoach_hoat_dong !== null) throw new ConflictException({
         code: 'STATE_CONFLICT', message: draft.id_de_xuat !== null ? 'Bản nháp liên kết với đề xuất nên không thể xóa.' : 'Bản nháp có tệp kế hoạch đã lưu nên không thể xóa.',
       });
@@ -390,21 +395,41 @@ export class ActivitiesService implements OnApplicationBootstrap, OnModuleDestro
     return { deleted: true };
   }
 
-  async completeTask(user: Principal, id: number, taskId: number) {
-    if (user.role !== 'staff') throw new ForbiddenException();
+  async taskEvidence(user: Principal, id: number, taskId: number) {
+    if (!assigneeRoles.includes(user.role)) throw new ForbiddenException();
+    if ([id, taskId].some((value) => !Number.isSafeInteger(value) || value < 1 || value > 4294967295)) throw new BadRequestException();
+    const task = await this.prisma.phan_cong_nhiem_vu.findFirst({
+      where: {
+        id_phan_cong: taskId, trang_thai: 'completed', chi_tiet_hoat_dong: { id_hoat_dong: id },
+        OR: [{ id_nguoi_dung: user.id }, ...(user.role === 'staff' ? [{
+          chi_tiet_hoat_dong: { hoat_dong: { id_nguoi_tao: user.id } },
+        }] : [])],
+      },
+      select: { id_phan_cong: true },
+    });
+    if (!task) throw new NotFoundException();
+    return readTaskEvidence(task.id_phan_cong);
+  }
+
+  async completeTask(user: Principal, id: number, taskId: number, evidence?: ActivityImageUpload) {
+    if (!assigneeRoles.includes(user.role)) throw new ForbiddenException();
     if ([id, taskId].some((value) => !Number.isSafeInteger(value) || value < 1 || value > 4294967295)) throw new BadRequestException();
     return this.prisma.runInTransaction(async (tx) => {
-      await this.auth.lockForWrite(tx, user, 'staff');
+      await this.auth.lockForWrite(tx, user, user.role);
       await tx.$queryRaw`SELECT id_hoat_dong FROM hoat_dong WHERE id_hoat_dong = ${id} FOR UPDATE`;
-      const row = await tx.hoat_dong.findFirst({ where: { id_hoat_dong: id, id_nguoi_tao: user.id }, include: { chi_tiet_hoat_dong: true } });
+      const row = await tx.hoat_dong.findUnique({ where: { id_hoat_dong: id }, include: { chi_tiet_hoat_dong: true } });
       if (!row?.chi_tiet_hoat_dong) throw new NotFoundException();
-      if (['draft', 'cancelled', 'issues'].includes(row.trang_thai)) throw new ConflictException();
+      const owner = user.role === 'staff' && row.id_nguoi_tao === user.id;
       const task = await tx.phan_cong_nhiem_vu.findFirst({
-        where: { id_phan_cong: taskId, id_chi_tiet_hoat_dong: row.chi_tiet_hoat_dong.id_chi_tiet_hoat_dong, trang_thai: { in: ['assigned', 'in_progress', 'pending_review', 'completed'] } },
+        where: { id_phan_cong: taskId, id_chi_tiet_hoat_dong: row.chi_tiet_hoat_dong.id_chi_tiet_hoat_dong,
+          ...(!owner && { id_nguoi_dung: user.id }), trang_thai: { in: ['assigned', 'in_progress', 'pending_review', 'completed'] } },
         select: { trang_thai: true },
       });
       if (!task) throw new NotFoundException();
+      if (['draft', 'cancelled', 'issues'].includes(row.trang_thai)) throw new ConflictException();
       if (task.trang_thai !== 'completed') {
+        if (!evidence) throw new BadRequestException('Tải lên minh chứng hoàn thành trước khi xác nhận.');
+        await storeTaskEvidence(taskId, evidence);
         await tx.phan_cong_nhiem_vu.update({ where: { id_phan_cong: taskId }, data: { trang_thai: 'completed' } });
       }
       return { id: taskId, status: 'completed' };
@@ -618,10 +643,6 @@ export class ActivitiesService implements OnApplicationBootstrap, OnModuleDestro
           return { id: sent.id_hoat_dong, reviewId: sent.id_yeu_cau_duyet, replayed: true };
         }
       }
-      if (id === undefined && (!body.attendanceSessions?.some(({ type }) => type === 'check_in') ||
-        !body.attendanceSessions.some(({ type }) => type === 'check_out'))) {
-        throw new BadRequestException({ code: 'ATTENDANCE_SESSIONS_REQUIRED', message: 'Cấu hình cả phiên Check-in và Check-out để tạo hoạt động.' });
-      }
       if (body.submitReview) {
         // Lock before the activity so leadership changes and decisions can finish without a lock cycle.
         await tx.$queryRaw`SELECT id_vai_tro FROM vai_tro WHERE ten_vai_tro IN ('can_bo_chuc_nang', 'can_bo_khoa') ORDER BY id_vai_tro FOR UPDATE`;
@@ -639,6 +660,9 @@ export class ActivitiesService implements OnApplicationBootstrap, OnModuleDestro
         const current = await tx.hoat_dong.findFirst({ where: { id_hoat_dong: id, id_nguoi_tao: user.id }, include: { chi_tiet_hoat_dong: editorDetail } });
         if (!current) throw new NotFoundException();
         if (current.trang_thai !== 'draft' || revision(current) !== expectedRevision) throw new ConflictException({ code: 'STATE_CONFLICT', message: 'Hoạt động đã thay đổi hoặc không còn là bản nháp. Vui lòng tải lại.' });
+        if (current.chi_tiet_hoat_dong && !canPublishBeforeStart(current.chi_tiet_hoat_dong.thoi_gian_bat_dau)) {
+          throw new ConflictException({ code: 'DEADLINE_PASSED', message: 'Hoạt động đã hết hạn chỉnh sửa.' });
+        }
         requiresReview = needsActivityReview(current);
         if (!requiresReview && (body.submitReview || body.scope || letterKey !== undefined)) {
           throw new BadRequestException('Hồ sơ xét duyệt này dành cho hoạt động nội bộ.');
@@ -731,6 +755,16 @@ export class ActivitiesService implements OnApplicationBootstrap, OnModuleDestro
       }
       if (body.publish && id !== undefined && await tx.dang_ky_hoat_dong.count({ where: { id_hoat_dong: id, id_nguoi_dung: { in: ids }, trang_thai: 'registered' } })) {
         throw new ConflictException({ code: 'STATE_CONFLICT', message: 'Người phụ trách đã đăng ký tham gia hoạt động này.' });
+      }
+      if (body.publish && requiresCheckout && id !== undefined) {
+        const sessions = await tx.phien_diem_danh.findMany({
+          where: { chi_tiet_hoat_dong: { id_hoat_dong: id }, trang_thai: 'scheduled' },
+          select: { loai_diem_danh: true },
+        });
+        if (!sessions.some((session) => session.loai_diem_danh === 'check_in') ||
+          !sessions.some((session) => session.loai_diem_danh === 'check_out')) {
+          throw new BadRequestException({ code: 'ATTENDANCE_SESSIONS_REQUIRED', message: 'Cấu hình cả phiên Check-in và Check-out trước khi công bố hoạt động.' });
+        }
       }
       if (body.publish) {
         const start = new Date(body.startAt!), end = new Date(body.endAt!);

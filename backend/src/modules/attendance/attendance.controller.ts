@@ -1,6 +1,7 @@
 import { BadRequestException, Body, Controller, Get, Header, Headers, Param, ParseIntPipe, Patch, Post, Req, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { IsIn, IsInt, IsNumber, IsString, Matches, Max, MaxLength, Min, MinLength, ValidateIf } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsIn, IsInt, IsNumber, IsString, Matches, Max, MaxLength, Min, MinLength, ValidateIf, ValidateNested } from 'class-validator';
+import { Type } from 'class-transformer';
 import { AuthRequest, SessionGuard } from '../auth/auth.controller';
 import { AuthService } from '../auth/auth.service';
 import { maxFaceImageBytes } from '../auth/face-enrollment';
@@ -25,6 +26,15 @@ class UpdateSessionConfigurationDto extends SessionConfigurationDto {
 class CancelSessionConfigurationDto {
   @IsIn(['check_in', 'check_out']) type!: SessionConfiguration['type'];
   @IsString() @Matches(/^[a-f0-9]{64}$/) revision!: string;
+}
+class DraftSessionConfigurationDto extends SessionConfigurationDto {
+  @ValidateIf((_object, value: unknown) => value !== undefined)
+  @Matches(/^[a-f0-9]{64}$/) revision?: string;
+}
+class DraftSessionsDto {
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(2)
+  @ValidateNested({ each: true }) @Type(() => DraftSessionConfigurationDto)
+  sessions!: DraftSessionConfigurationDto[];
 }
 
 @Controller()
@@ -109,5 +119,10 @@ export class AttendanceController {
   cancelConfiguration(@Req() request: AuthRequest, @Param('id', ParseIntPipe) id: number, @Body() body: CancelSessionConfigurationDto) {
     this.auth.assertOrigin(request);
     return this.attendance.cancelConfiguration(request.principal, id, body.type, body.revision);
+  }
+  @Post('activities/:id/attendance-sessions/draft') @UseGuards(SessionGuard)
+  configureDraft(@Req() request: AuthRequest, @Param('id', ParseIntPipe) id: number, @Body() body: DraftSessionsDto) {
+    this.auth.assertOrigin(request);
+    return this.attendance.configureDraftSessions(request.principal, id, body.sessions);
   }
 }

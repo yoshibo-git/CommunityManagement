@@ -12,8 +12,9 @@ export type SystemActivity = {
   registrationStatus: string | null; awardedPoints: number;
   attendanceLocation?: { latitude: number; longitude: number };
   sessions: { id: number; type: string; status: string; startAt: string; endAt: string; radius?: number | null; revision?: string; attended?: boolean }[];
-  tasks: { id: number; name: string; status: string; startAt: string | null; endAt: string | null }[];
-  assignments?: { id: number; name: string; type: string | null; assignee: string; status?: string }[];
+  tasks: { id: number; name: string; status: string; startAt: string | null; endAt: string | null; description?: string | null; type?: string | null }[];
+  assignments?: { id: number; name: string; type: string | null; assignee: string; status?: string; mine?: boolean;
+    description?: string | null; startAt?: string | null; endAt?: string | null }[];
 };
 
 export type WorkspaceData = {
@@ -22,9 +23,18 @@ export type WorkspaceData = {
   user: { id: number; name: string; username: string; email: string; phone: string | null; faculty: string; facultyId: string | null; departmentId: string | null; departmentName?: string | null; role: 'user' | 'sinh_vien' | 'staff' | 'admin' | 'can_bo_chuc_nang' | 'can_bo_khoa'; type: string | null };
   accounts: { id_nguoi_dung: number; ten_dang_nhap: string; ho_ten: string; email: string; trang_thai: string; vai_tro: { ten_vai_tro: string } }[];
   activities: SystemActivity[];
-  notifications: { id: number; activityId: number | null; reviewId: number | null; title: string; content: string; createdAt: string; read: boolean }[];
+  notifications: { id: number; activityId: number | null; reviewId: number | null; type?: string | null; title: string; content: string; createdAt: string; read: boolean }[];
   evidence: { id: number; name: string; organization: string | null; date: string | null; status: string; reason: string | null; points: number }[];
 };
+
+const activityDay = new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Asia/Ho_Chi_Minh' });
+export const formatActivityDay = (value: string) => activityDay.format(new Date(value));
+export function titleWithDates(name: string, startAt?: string | null, endAt?: string | null) {
+  if (!startAt) return name;
+  const startDay = formatActivityDay(startAt);
+  const endDay = endAt ? formatActivityDay(endAt) : startDay;
+  return `${name} [${startDay === endDay ? startDay : `${startDay} - ${endDay}`}]`;
+}
 
 export const isStudentRole = (role: WorkspaceData['user']['role']) => role === 'user' || role === 'sinh_vien';
 export const isOfficerRole = (role: WorkspaceData['user']['role']) => role === 'can_bo_khoa' || role === 'can_bo_chuc_nang';

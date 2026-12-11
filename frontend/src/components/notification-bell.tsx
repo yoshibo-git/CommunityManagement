@@ -5,23 +5,37 @@ import { useEffect, useRef, useState } from 'react';
 import { useAuth } from './auth-context';
 import { Icon } from './icon';
 import { useToast } from './toast';
-import type { WorkspaceData } from '@/lib/workspace';
+import { isOfficerRole, isStudentRole, officerWorkspaceUrl, type WorkspaceData } from '@/lib/workspace';
 
-const readEvent = 'community:notifications-read-all';
+const readEvent = 'community:notification-read';
+const notificationDate = new Intl.DateTimeFormat('vi-VN', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Asia/Ho_Chi_Minh' });
 
-export function NotificationBell() {
+function notificationHref(item: WorkspaceData['notifications'][number], role: WorkspaceData['user']['role']) {
+  const activity = item.activityId ? `/system?view=activities&activity=${item.activityId}` : undefined;
+  if (item.reviewId) {
+    if (isOfficerRole(role)) return `/system?review=${item.reviewId}`;
+    if (role === 'staff') return activity;
+  }
+  if (item.type === 'NOTI-03' && item.activityId) {
+    if (isOfficerRole(role)) return `${officerWorkspaceUrl}&section=tasks&tab=mine&taskActivity=${item.activityId}`;
+    if (role === 'staff' || isStudentRole(role)) return `/system?view=tasks&taskActivity=${item.activityId}`;
+  }
+  if (role === 'staff' || (isStudentRole(role) && ['NOTI-13', 'NOTI-14'].includes(item.type ?? ''))) return activity;
+}
+
+export function NotificationBell({ onNavigate }: { onNavigate: () => void }) {
   const { user } = useAuth();
+  const userId = user?.id;
   const toast = useToast();
-  const [items, setItems] = useState<WorkspaceData['notifications']>([]);
-  const [unread, setUnread] = useState(0);
-  const [marking, setMarking] = useState(false);
+  const [{ items, unread }, setInbox] = useState<{ items: WorkspaceData['notifications']; unread: number }>({ items: [], unread: 0 });
+  const marking = useRef(new Set<number>());
   const [error, setError] = useState(false);
   const [loading, setLoading] = useState(true);
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    if (!user) return;
+    if (userId === undefined) return;
     let controller: AbortController;
     function load() {
       controller?.abort();
@@ -30,14 +44,16 @@ export function NotificationBell() {
       void fetch('/api/backend/notifications', { signal, cache: 'no-store' }).then(async (response) => {
         if (!response.ok) throw new Error();
         const data = await response.json() as { items: WorkspaceData['notifications']; unread: number };
-        if (!signal.aborted) { setItems(data.items); setUnread(data.unread); setError(false); setLoading(false); }
+        if (!signal.aborted) { setInbox(data); setError(false); setLoading(false); }
       }).catch(() => { if (!signal.aborted) { setError(true); setLoading(false); } });
     }
     function sync(event: Event) {
-      if ((event as CustomEvent<number>).detail !== user?.id) return;
-      setUnread(0);
-      setItems((current) => current.map((item) => ({ ...item, read: true })));
-      load();
+      const { userId: recipientId, id } = (event as CustomEvent<{ userId: number; id: number }>).detail;
+      if (recipientId !== userId) return;
+      setInbox((current) => current.items.some((item) => item.id === id && !item.read) ? {
+        items: current.items.map((item) => item.id === id ? { ...item, read: true } : item),
+        unread: Math.max(0, current.unread - 1),
+      } : current);
     }
     load();
     window.addEventListener(readEvent, sync);
@@ -45,7 +61,7 @@ export function NotificationBell() {
       controller.abort();
       window.removeEventListener(readEvent, sync);
     };
-  }, [user]);
+  }, [userId]);
   useEffect(() => {
     if (!open) return;
     function outside(event: PointerEvent) { if (!root.current?.contains(event.target as Node)) setOpen(false); }
@@ -54,20 +70,19 @@ export function NotificationBell() {
     return () => { document.removeEventListener('pointerdown', outside); document.removeEventListener('keydown', escape, true); };
   }, [open]);
   if (!user) return null;
-  const userId = user.id;
-  async function markAllRead() {
-    if (marking || !unread) return;
-    setMarking(true);
+  async function markRead(item: WorkspaceData['notifications'][number]) {
+    if (item.read || marking.current.has(item.id)) return;
+    marking.current.add(item.id);
     try {
-      const response = await fetch('/api/backend/notifications/read-all', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
+      const response = await fetch(`/api/backend/notifications/${item.id}/read`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}', keepalive: true,
       });
       if (!response.ok) throw new Error();
-      window.dispatchEvent(new CustomEvent(readEvent, { detail: userId }));
+      window.dispatchEvent(new CustomEvent(readEvent, { detail: { userId, id: item.id } }));
     } catch {
       toast('error', 'Không thể đánh dấu thông báo đã đọc. Vui lòng thử lại.');
     } finally {
-      setMarking(false);
+      marking.current.delete(item.id);
     }
   }
   return <div ref={root} className="header-notifications" onBlur={(event) => { if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setOpen(false); }}>
@@ -75,11 +90,18 @@ export function NotificationBell() {
     {open && <section className="notification-panel" aria-label="Thông báo">
       <div className="notification-panel-heading">
         <h2>Thông báo</h2>
-        <button type="button" className="button button-outline" disabled={loading || error || !unread || marking} onClick={() => void markAllRead()}>
-          {marking ? 'Đang đánh dấu…' : 'Đánh dấu tất cả đã đọc'}
-        </button>
       </div>
-      {loading ? <p role="status">Đang tải thông báo…</p> : error ? <p role="alert">Không thể tải thông báo. Vui lòng tải lại trang.</p> : items.length ? <ul>{items.map((item) => <li key={item.id}><strong>{item.reviewId ? <Link href={user?.role === 'staff' ? `/system?view=activities${item.activityId ? `&activity=${item.activityId}` : ''}` : `/system?review=${item.reviewId}`} onClick={() => setOpen(false)}>{item.title}</Link> : item.title}</strong><p>{item.content}</p><time dateTime={item.createdAt}>{new Intl.DateTimeFormat('vi-VN', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date(item.createdAt))}</time></li>)}</ul> : <p>Chưa có thông báo.</p>}
+      {loading ? <p role="status">Đang tải thông báo…</p> : error ? <p role="alert">Không thể tải thông báo. Vui lòng tải lại trang.</p> : items.length ? <ul>{items.map((item) => {
+        const href = notificationHref(item, user.role);
+        const content = <><strong>{item.title}</strong><span className="notification-content">{item.content}</span>
+          <time dateTime={item.createdAt}>{notificationDate.format(new Date(item.createdAt))}</time></>;
+        return <li key={item.id} data-read={item.read}>{href ? <Link className="notification-link" href={href} prefetch={false} onClick={() => {
+          void markRead(item);
+          setOpen(false);
+          onNavigate();
+        }}>{content}</Link> : item.read ? content : <button type="button" className="notification-link notification-read-button"
+          onClick={() => void markRead(item)}>{content}</button>}</li>;
+      })}</ul> : <p>Chưa có thông báo.</p>}
     </section>}
   </div>;
 }
