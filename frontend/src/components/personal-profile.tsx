@@ -7,8 +7,8 @@ import { useToast } from './toast';
 function profileUserType(user: WorkspaceData['user']) {
   if (user.role === 'staff') return 'Nhân viên quản lý';
   if (user.role === 'can_bo_chuc_nang') {
-    if (user.type === 'truong_phong_ctsv') return 'Trưởng phòng';
-    if (user.type === 'pho_phong_ctsv') return 'Phó phòng';
+    if (user.type === 'truong_phong' || user.type === 'truong_phong_ctsv') return 'Trưởng phòng';
+    if (user.type === 'pho_phong' || user.type === 'pho_phong_ctsv') return 'Phó phòng';
     const unit = (user.departmentName || user.departmentId || '').trim().replace(/^phòng\s+/iu, '');
     return unit ? `Cán bộ phòng ${unit}` : 'Cán bộ chức năng';
   }

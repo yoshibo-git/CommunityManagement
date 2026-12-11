@@ -182,6 +182,8 @@ Các breakpoint là ngưỡng đề xuất; **ưu tiên container queries và k�
 - Sidebar desktop `240–264px`, header thanh công cụ, breadcrumb, page title và action ở góc trên phần nội dung; panel/filter chỉ mở rộng khi cần.
 - Khu vực chính: `PageHeader → Toolbar/Filters → KPI nếu có → Table/Card → Pagination`.
 - Form tạo hoạt động đặt Phạm vi tham gia ngay dưới Mô tả trong thẻ Thông tin chung. Khoa và Khóa học nằm bên phải Phạm vi khi đủ chỗ, xếp dọc trên màn hình nhỏ. Toàn trường khóa cả Khoa và Khóa học. Với phạm vi Khoa hoặc Khóa học, cả hai trường đều chọn được. Khóa học dùng danh sách chọn nhiều mục. Thẻ Kế hoạch hoạt động nằm dưới Thông tin chung, dùng cùng kiểu chọn tệp cho kế hoạch và công văn. Tab Điểm danh cho phép cấu hình giờ của cả Check-in và Check-out. Khi thiếu dữ liệu bắt buộc, điều hướng về phần tương ứng nếu có.
+- Trong form hoạt động, nút Xem mở PDF ở tab mới và mở bảng Excel trong hộp thoại xem trước. Nút Đọc tệp kế hoạch dùng mẫu .xlsx vừa chọn để điền thông tin và phân công vào form. Staff tiếp tục ghim vị trí, cấu hình phiên và xác nhận gửi xét duyệt trên form.
+- Popup có thao tác Đóng dùng icon X màu đỏ ở góc trên bên phải, với nhãn truy cập Đóng. Nút tải Mẫu tài khoản nằm cạnh tiêu đề Danh sách tải lên; giới hạn và định dạng tệp hiển thị cạnh vùng tải tệp.
 - Trang điểm danh ưu tiên phân tách `Thiết lập phiên`, `Trạng thái phiên`, `QR`, `Danh sách kết quả` với grid không chồng nhau.
 
 ### 5.5. Admin Layout

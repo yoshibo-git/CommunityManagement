@@ -333,12 +333,9 @@ export class AttendanceService {
     const draft = activity.trang_thai === 'draft';
     const upcoming = ['published', 'pending'].includes(activity.trang_thai);
     if ((draft || upcoming) && activity.id_nguoi_tao !== user.id) throw new ForbiddenException();
-    if (draft && await tx.yeu_cau_duyet_hoat_dong.findFirst({ where: { id_hoat_dong: id, trang_thai: 'pending' } })) {
-      throw new ConflictException('Hồ sơ đang chờ xét duyệt.');
-    }
     const lateCheckout = detail && activity.trang_thai === 'pending_completed' && type === 'check_out' &&
       now < detail.thoi_gian_ket_thuc.getTime() + checkoutGraceMs;
-    const inAllowedWindow = detail && (draft || lateCheckout || (upcoming
+    const inAllowedWindow = detail && (lateCheckout || (draft || upcoming
       ? now < detail.thoi_gian_bat_dau.getTime()
       : ['progress', 'pending_issues'].includes(activity.trang_thai) &&
         now >= detail.thoi_gian_bat_dau.getTime() && now < detail.thoi_gian_ket_thuc.getTime()));
@@ -350,39 +347,58 @@ export class AttendanceService {
   }
 
   async configure(user: Principal, id: number, config: SessionConfiguration, revision?: string) {
-    const start = new Date(config.startAt);
-    const end = new Date(config.endAt);
+    const [session] = await this.configureSessions(user, id, [{ ...config, revision }]);
+    return session;
+  }
+
+  async configureDraftSessions(user: Principal, id: number, configs: (SessionConfiguration & { revision?: string })[]) {
+    return this.configureSessions(user, id, configs, true);
+  }
+
+  private configureSessions(user: Principal, id: number, configs: (SessionConfiguration & { revision?: string })[], draftOnly = false) {
+    const first = configs[0];
+    if (!first || configs.some((config) => !config) ||
+      new Set(configs.map(({ type }) => type)).size !== configs.length) throw new BadRequestException();
     return this.prisma.runInTransaction(async (tx) => {
-      const { detail, draft } = await this.lockConfigurableActivity(tx, user, id, config.type);
+      const { detail, draft } = await this.lockConfigurableActivity(tx, user, id, first.type);
+      if (draftOnly && !draft) throw new ConflictException('Chỉ có thể lưu đồng thời các phiên của bản nháp.');
       if (detail.vi_do == null || detail.kinh_do == null) {
         throw new ConflictException({ code: 'STATE_CONFLICT', message: 'Hoạt động chưa có vị trí ghim trên bản đồ.' });
       }
-      validateSessionWindow(config.type, start, end, detail.thoi_gian_bat_dau, detail.thoi_gian_ket_thuc);
       const where = { id_chi_tiet_hoat_dong: detail.id_chi_tiet_hoat_dong };
       const existing = await tx.phien_diem_danh.findMany({ where });
-      const current = existing.find((session) => session.loai_diem_danh === config.type);
-      if (revision !== undefined && (!current || current.trang_thai !== 'scheduled' ||
-        (!draft && current.thoi_gian_bat_dau.getTime() <= Date.now()) || sessionConfigurationRevision(current) !== revision)) {
-        throw new ConflictException({ code: 'STATE_CONFLICT', message: 'Phiên đã thay đổi hoặc không thể chỉnh sửa. Vui lòng tải lại.' });
+      const checkIn = configs.find(({ type }) => type === 'check_in');
+      const checkOut = configs.find(({ type }) => type === 'check_out');
+      validateAttendanceOrder(checkIn ? new Date(checkIn.endAt) : existing.find((item) => item.loai_diem_danh === 'check_in')?.thoi_gian_ket_thuc,
+        checkOut ? new Date(checkOut.startAt) : existing.find((item) => item.loai_diem_danh === 'check_out')?.thoi_gian_bat_dau);
+      const results: { id: number; status: string }[] = [];
+      for (const config of configs) {
+        const { revision } = config;
+        const start = new Date(config.startAt);
+        const end = new Date(config.endAt);
+        validateSessionWindow(config.type, start, end, detail.thoi_gian_bat_dau, detail.thoi_gian_ket_thuc);
+        const current = existing.find((session) => session.loai_diem_danh === config.type);
+        if (revision !== undefined && (!current || current.trang_thai !== 'scheduled' ||
+          (!draft && current.thoi_gian_bat_dau.getTime() <= Date.now()) || sessionConfigurationRevision(current) !== revision)) {
+          throw new ConflictException({ code: 'STATE_CONFLICT', message: 'Phiên đã thay đổi hoặc không thể chỉnh sửa. Vui lòng tải lại.' });
+        }
+        if (revision === undefined && current) {
+          throw new ConflictException({ code: 'DUPLICATE', message: 'Loại phiên này đã được cấu hình.' });
+        }
+        validateScheduleTime(start, current?.thoi_gian_bat_dau);
+        validateScheduleTime(end, current?.thoi_gian_ket_thuc);
+        validateSessionStart(start);
+        const data = {
+          thoi_gian_bat_dau: start, thoi_gian_ket_thuc: end, yeu_cau_gps: true,
+          vi_do: detail.vi_do, kinh_do: detail.kinh_do, ban_kinh_cho_phep: config.radius,
+        };
+        const select = { id_phien_diem_danh: true, trang_thai: true } as const;
+        const session = current
+          ? await tx.phien_diem_danh.update({ where: { id_phien_diem_danh: current.id_phien_diem_danh }, data, select })
+          : await tx.phien_diem_danh.create({ data: { ...where, ...data, loai_diem_danh: config.type, trang_thai: 'scheduled' }, select });
+        results.push({ id: session.id_phien_diem_danh, status: session.trang_thai });
       }
-      if (revision === undefined && current) {
-        throw new ConflictException({ code: 'DUPLICATE', message: 'Loại phiên này đã được cấu hình.' });
-      }
-      validateScheduleTime(start, current?.thoi_gian_bat_dau);
-      validateScheduleTime(end, current?.thoi_gian_ket_thuc);
-      const other = existing.find((session) => session.loai_diem_danh !== config.type);
-      validateAttendanceOrder(config.type === 'check_in' ? end : other?.thoi_gian_ket_thuc,
-        config.type === 'check_out' ? start : other?.thoi_gian_bat_dau);
-      validateSessionStart(start);
-      const data = {
-        thoi_gian_bat_dau: start, thoi_gian_ket_thuc: end, yeu_cau_gps: true,
-        vi_do: detail.vi_do, kinh_do: detail.kinh_do, ban_kinh_cho_phep: config.radius,
-      };
-      const select = { id_phien_diem_danh: true, trang_thai: true } as const;
-      const session = current
-        ? await tx.phien_diem_danh.update({ where: { id_phien_diem_danh: current.id_phien_diem_danh }, data, select })
-        : await tx.phien_diem_danh.create({ data: { ...where, ...data, loai_diem_danh: config.type, trang_thai: 'scheduled' }, select });
-      return { id: session.id_phien_diem_danh, status: session.trang_thai };
+      return results;
     });
   }
 

@@ -10,7 +10,7 @@
 ## Các bước khôi phục
 
 1. Đặt `automaticCompletion = false` trong `backend/src/modules/activities/activities.service.ts` để dừng tự chốt và mở lại API xác nhận thủ công.
-2. Đặt `automaticActivityCompletion = false` trong `frontend/src/lib/workspace.ts` để bật lại nội dung tab **Duyệt hoàn thành**, nhãn và thông báo cũ.
+2. Đặt `automaticActivityCompletion = false` trong `frontend/src/lib/workspace.ts` để khôi phục nhãn và thông báo cũ. Workspace cán bộ hiện chỉ render thông báo tạm dừng trong `frontend/src/components/officer-workspace.tsx`. Muốn khôi phục màn chốt thủ công cần nối lại nhánh hoàn thành của `ActivityReviews` và cấp dữ liệu theo quyền chốt trong route cán bộ.
 3. Build và triển khai lại backend và frontend cùng đợt. Kiểm tra trên môi trường test rằng người có quyền có thể xác nhận hoạt động chờ hoàn thành và người ngoài phạm vi vẫn bị từ chối.
 4. Gỡ ghi chú chế độ tạm thời ở mục 6.1 của `docs/architecture.md` khi lưu thay đổi khôi phục.
 

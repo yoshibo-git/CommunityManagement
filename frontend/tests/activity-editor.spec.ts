@@ -124,11 +124,13 @@ test('staff submits a plan and the reviewer opens its exact attempt from the not
   await page.getByRole('list', { name: 'Địa điểm tìm thấy' }).getByRole('button', { name: /Cơ sở kiểm thử/ }).click();
   await expect(page.getByRole('button', { name: 'Bỏ ghim', exact: true })).toBeEnabled();
   await submit.click();
-  await expect(page.getByRole('list', { name: 'Thông báo thao tác' })).toContainText(/Nhập đủ giờ bắt đầu, giờ kết thúc .* phiên Check-in/);
+  await expect(submitConfirmation).toBeVisible();
+  await submitConfirmation.getByRole('button', { name: 'Kiểm tra lại' }).click();
   for (const width of [320, 768, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   }
+  await page.getByRole('button', { name: 'Điểm danh', exact: true }).click();
   for (const [label, from, to] of [['Check-in', start, start + 300000], ['Check-out', end, end + 300000]] as const) {
     const session = page.getByRole('group', { name: label, exact: true });
     await fillSchedule(session.getByRole('group', { name: 'Bắt đầu' }), from);
@@ -149,6 +151,11 @@ test('staff submits a plan and the reviewer opens its exact attempt from the not
   await expect(page.getByRole('button', { name: 'Công bố', exact: true })).toBeDisabled();
   await expect(page.getByRole('cell', { name: 'Chuẩn bị hậu cần', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Đánh dấu hoàn thành' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Điểm danh', exact: true }).click();
+  await expect(page.getByRole('group', { name: 'Check-in', exact: true })).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Check-out', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Lưu', exact: true })).toHaveCount(1);
+  await expect(page.getByRole('button', { name: 'Lưu', exact: true })).toBeEnabled();
   const staffCard = page.locator('.activity-card').filter({ has: page.getByRole('heading', { name, exact: true }) });
   await page.goto('/system?view=activities');
   await expect(staffCard.getByRole('button', { name: 'Công bố', exact: true })).toBeDisabled();

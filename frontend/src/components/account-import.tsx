@@ -20,7 +20,6 @@ export function AccountImport({ file, rows, editedLines, pending, onFileChange, 
   disabled: boolean;
 }) {
   const input = useRef<HTMLInputElement>(null);
-  const guide = useRef<HTMLDialogElement>(null);
   const confirmation = useRef<HTMLDialogElement>(null);
   const toast = useToast();
   const busy = pending || disabled;
@@ -30,18 +29,10 @@ export function AccountImport({ file, rows, editedLines, pending, onFileChange, 
   return <section className="surface activity-detail account-import" aria-labelledby="account-import-title">
       <div className="activity-detail-section-heading">
         <h2 id="account-import-title">Danh sách tải lên</h2>
-        <button type="button" className="button button-outline" aria-haspopup="dialog" onClick={() => guide.current?.showModal()}>Hướng dẫn</button>
+        <a className="button button-outline template-download" href="/api/account-import-template" download="mau_du_lieu_tai_khoan.xlsx">
+          <Icon name="download" />Mẫu tài khoản
+        </a>
       </div>
-      <dialog ref={guide} className="surface face-guide" aria-labelledby="account-import-guide-title">
-        <div className="activity-detail-section-heading account-import-guide-heading">
-          <h2 id="account-import-guide-title">Hướng dẫn</h2>
-          <a className="button button-outline template-download" href="/api/account-import-template" download="mau_du_lieu_tai_khoan.xlsx">
-            <Icon name="download" />Mẫu tài khoản
-          </a>
-        </div>
-        <p><strong>Lưu ý:</strong> Chọn tệp .xlsx hoặc PDF có bảng kẻ ô và văn bản chọn được. Tối đa {accountImportMaxAccounts} tài khoản và {accountImportMaxMiB} MiB mỗi tệp. PDF tối đa {accountImportMaxPdfPages} trang. Lưu các ô Excel ở dạng văn bản.</p>
-        <form method="dialog" className="face-guide-actions"><button className="button button-primary" type="submit">Đóng</button></form>
-      </dialog>
       <dialog ref={confirmation} className="surface face-guide" aria-labelledby="account-import-confirmation-title">
         <h2 id="account-import-confirmation-title">Xác nhận nhập tài khoản</h2>
         <p>Bạn có muốn tạo {rows?.length ?? 0} tài khoản từ tệp đã kiểm tra?</p>

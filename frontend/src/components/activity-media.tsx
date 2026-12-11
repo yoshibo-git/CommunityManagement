@@ -1,11 +1,13 @@
 'use client';
 
+import { DialogCloseButton } from './dialog-close-button';
+
 import { useRef, useState, type RefObject } from 'react';
 import { Icon } from './icon';
 
 export function ActivityImageDialog({ src, dialog, label = 'Ảnh minh họa hoạt động' }: { src?: string | null; dialog: RefObject<HTMLDialogElement | null>; label?: string }) {
   return <dialog ref={dialog} className="surface face-guide activity-lightbox" aria-label={label}>
-    <div className="activity-lightbox-header"><h2>Hình ảnh minh họa</h2><button type="button" className="button button-outline" onClick={() => dialog.current?.close()}>Đóng</button></div>
+    <div className="activity-lightbox-header"><h2>Hình ảnh minh họa</h2><DialogCloseButton onClose={() => dialog.current?.close()} /></div>
     {/* eslint-disable-next-line @next/next/no-img-element -- Private images or local previews are loaded by the browser. */}
     {src && <img src={src} alt="Ảnh minh họa hoạt động" loading="lazy" />}
   </dialog>;

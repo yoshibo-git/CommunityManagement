@@ -64,9 +64,10 @@ before(async () => {
     ['facultyA', 'can_bo_khoa', 'truong_khoa', 'A', null],
     ['deputyA', 'can_bo_khoa', 'staff', 'A', null],
     ['facultyB', 'can_bo_khoa', 'truong_khoa', 'B', null],
-    ['officer', 'can_bo_chuc_nang', 'truong_phong_ctsv', null, null, 'CTSV'],
+    ['officer', 'can_bo_chuc_nang', 'truong_phong', null, null, 'CTSV'],
+    ['ctsvDeputy', 'can_bo_chuc_nang', 'staff', null, null, 'CTSV'],
     ['clerk', 'can_bo_chuc_nang', 'staff', null, null, 'CTSV'],
-    ['otherOfficer', 'can_bo_chuc_nang', 'truong_phong_ctsv', null, null, 'OTHER'],
+    ['otherOfficer', 'can_bo_chuc_nang', 'truong_phong', null, null, 'OTHER'],
     ['otherClerk', 'can_bo_chuc_nang', 'staff', null, null, 'OTHER'],
     ['admin', 'admin', 'staff', null, null],
     ['studentA', 'sinh_vien', 'student', 'A', cohortId],
@@ -97,7 +98,7 @@ test('Admin provisions a functional officer with a department and without a facu
   const created = await response('POST', 'users', 'admin', { ...account, department: 'CTSV', position: 'deputy' });
   assert.equal(created.id_phong_ban, 'CTSV');
   assert.equal(created.id_khoa, null);
-  assert.equal(created.loai_nguoi_dung, 'pho_phong_ctsv');
+  assert.equal(created.loai_nguoi_dung, 'pho_phong');
   const departments = await response('GET', 'users/departments', 'admin');
   const ctsv = departments.find(({ kind, code }) => kind === 'department' && code === 'CTSV');
   assert.ok(ctsv.deputies.includes(account.name));
@@ -309,14 +310,30 @@ test('accounts and activities present before migration retain access', async () 
   await response('POST', `activities/${legacy.id_hoat_dong}/unregister`, 'legacyStudent', {});
 });
 
+test('staff can submit an activity before configuring its attendance sessions', async () => {
+  const request = submitted('khoa', details(3));
+  const created = await response('POST', activities, 'staff', upload({ ...request, attendanceSessions: undefined }));
+  assert.ok(created.reviewId);
+  const draft = await editor(created.id);
+  assert.equal(draft.requiresCheckout, true);
+  assert.equal(await db.phien_diem_danh.count({ where: { chi_tiet_hoat_dong: { id_hoat_dong: created.id } } }), 0);
+  const draftSessionsUrl = `activities/${created.id}/attendance-sessions/draft`;
+  const [checkIn, checkOut] = request.attendanceSessions;
+  await response('POST', draftSessionsUrl, 'staff', { sessions: [checkIn, { ...checkOut, endAt: checkOut.startAt }] }, 400);
+  assert.equal(await db.phien_diem_danh.count({ where: { chi_tiet_hoat_dong: { id_hoat_dong: created.id } } }), 0);
+  await response('POST', draftSessionsUrl, 'staff', { sessions: [checkIn] });
+  assert.equal((await editor(created.id)).reviewStatus, 'pending');
+  await decide(created.reviewId, 'facultyA', 'approved');
+  const failure = await publish(created.id, {}, 400);
+  assert.match(failure.message, /Cấu hình cả phiên Check-in và Check-out trước khi công bố/);
+});
+
 test('submission, history, notification and publication require the approved version', async () => {
   await response('POST', activities, 'staff', { ...details(), publish: true }, 400);
   await response('POST', activities, 'staff', { ...details() }, 400);
   const request = submitted('khoa');
   await response('POST', activities, 'staff', request, 400);
   const [checkInConfig, checkOutConfig] = request.attendanceSessions;
-  await response('POST', activities, 'staff', upload({ ...request, attendanceSessions: undefined }), 400);
-  await response('POST', activities, 'staff', upload({ ...request, attendanceSessions: [checkInConfig] }), 400);
   const invalidTime = instant(Date.parse(request.startAt) + 3 * 60000);
   await response('POST', activities, 'staff', upload({ ...request, startAt: invalidTime }), 400);
   await response('POST', activities, 'staff', upload({
@@ -371,6 +388,12 @@ test('submission, history, notification and publication require the approved ver
   await decide(latest.reviewId, 'facultyA', 'approved');
   const beforeAssignments = await editor(created.id);
   assert.equal(beforeAssignments.canPublish, true);
+  for (const username of ['staff', 'facultyA', 'clerk']) {
+    const candidates = await response('GET', `activities/assignees?role=leader&search=${username}`, 'staff');
+    assert.ok(candidates.some(({ ten_dang_nhap }) => ten_dang_nhap === username));
+  }
+  const students = await response('GET', 'activities/assignees?role=leader&search=studentA', 'staff');
+  assert.equal(students.length, 0);
   const assignmentUpdate = {
     name: beforeAssignments.name, revision: beforeAssignments.revision, saveAssignments: true,
     assignments: [{ name: 'Trưởng BTC', type: 'leader', userId: staffId }],
@@ -381,6 +404,13 @@ test('submission, history, notification and publication require the approved ver
   assert.equal(afterAssignments.canPublish, true);
   assert.equal(afterAssignments.reviewId, latest.reviewId);
   assert.equal(afterAssignments.assignments[0].userId, String(staffId));
+  for (const username of ['facultyA', 'clerk']) {
+    const { id_nguoi_dung } = await db.nguoi_dung.findUniqueOrThrow({ where: { ten_dang_nhap: username } });
+    await response('PATCH', `activities/${created.id}`, 'staff', {
+      ...assignmentUpdate, revision: (await editor(created.id)).revision,
+      assignments: [{ name: 'Trưởng BTC', type: 'leader', userId: id_nguoi_dung }],
+    });
+  }
   await publish(created.id);
   await response('PATCH', `activities/${created.id}`, 'staff', { name: 'Đổi sau công bố', revision: (await editor(created.id)).revision }, 409);
   await response('PATCH', `activities/${created.id}/published-details`, 'staff', { name: 'Đổi sau công bố' }, 404);
@@ -466,18 +496,31 @@ test('submission, history, notification and publication require the approved ver
   assert.equal(await belongs('facultyB', created.id), false);
 });
 
-test('Functional departments share cohort and school requests and student visibility follows scope', async () => {
+test('Only active CTSV leaders receive and decide cohort and school requests', async () => {
+  const deputy = await db.nguoi_dung.update({ where: { ten_dang_nhap: 'ctsvDeputy' }, data: { loai_nguoi_dung: 'pho_phong' } });
+  sessions.ctsvDeputy = (await call('POST', 'auth/login/password', null, { username: 'ctsvDeputy', password })).headers.get('set-cookie').split(';')[0];
   for (const scope of ['khoa_hoc', 'toan_truong']) {
     const created = await response('POST', activities, 'staff', upload(submitted(scope, details(scope === 'toan_truong' ? 1 : 0))));
+    const second = await response('POST', activities, 'staff', upload(submitted(scope, details(scope === 'toan_truong' ? 13 : 12))));
     assert.ok((await response('GET', 'notifications', 'officer')).items.some(({ reviewId }) => reviewId === created.reviewId));
+    assert.ok((await response('GET', 'notifications', 'ctsvDeputy')).items.some(({ reviewId }) => reviewId === created.reviewId));
     assert.ok((await response('GET', reviews, 'officer')).some(({ id_yeu_cau_duyet }) => id_yeu_cau_duyet === created.reviewId));
     await response('GET', reviews, 'clerk', undefined, 403);
-    assert.ok((await response('GET', reviews, 'otherOfficer')).some(({ id_yeu_cau_duyet }) => id_yeu_cau_duyet === created.reviewId));
-    assert.ok((await response('GET', 'notifications', 'otherOfficer')).items.some(({ reviewId }) => reviewId === created.reviewId));
+    assert.ok(!(await response('GET', reviews, 'otherOfficer')).some(({ id_yeu_cau_duyet }) => id_yeu_cau_duyet === created.reviewId));
+    assert.ok(!(await response('GET', 'notifications', 'otherOfficer')).items.some(({ reviewId }) => reviewId === created.reviewId));
+    await response('GET', `${reviews}/${created.reviewId}/documents/plan`, 'otherOfficer', undefined, 404);
     await decide(created.reviewId, 'otherClerk', 'approved', undefined, 404);
     await decide(created.reviewId, 'clerk', 'approved', undefined, 404);
-    await decide(created.reviewId, 'otherOfficer', 'approved');
-    await decide(created.reviewId, 'officer', 'approved', undefined, 409);
+    await decide(created.reviewId, 'otherOfficer', 'approved', undefined, 404);
+    await decide(created.reviewId, 'officer', 'approved');
+    await decide(second.reviewId, 'ctsvDeputy', 'approved');
+    await db.nguoi_dung.update({ where: { id_nguoi_dung: deputy.id_nguoi_dung }, data: { id_phong_ban: 'OTHER', loai_nguoi_dung: 'staff' } });
+    sessions.ctsvDeputy = (await call('POST', 'auth/login/password', null, { username: 'ctsvDeputy', password })).headers.get('set-cookie').split(';')[0];
+    assert.ok((await response('GET', reviews, 'ctsvDeputy')).some(({ id_yeu_cau_duyet }) => id_yeu_cau_duyet === second.reviewId));
+    await response('GET', `${reviews}/${second.reviewId}/documents/plan`, 'ctsvDeputy');
+    await decide(second.reviewId, 'ctsvDeputy', 'approved', undefined, 404);
+    await db.nguoi_dung.update({ where: { id_nguoi_dung: deputy.id_nguoi_dung }, data: { id_phong_ban: 'CTSV', loai_nguoi_dung: 'pho_phong' } });
+    sessions.ctsvDeputy = (await call('POST', 'auth/login/password', null, { username: 'ctsvDeputy', password })).headers.get('set-cookie').split(';')[0];
     const record = await db.chi_tiet_hoat_dong.findUniqueOrThrow({ where: { id_hoat_dong: created.id } });
     assert.ok(record.thoi_gian_bat_dau);
     await publish(created.id);
@@ -491,12 +534,16 @@ test('combined scope restricts student visibility and registration to the facult
   const filters = { facultyId: 'A', cohortIds: [cohortId, secondCohortId] };
   await response('POST', activities, 'staff', upload(submitted('toan_truong', filters)), 400);
   for (const [scope, reviewer, otherReviewer, day] of [
-    ['khoa', 'facultyA', 'officer', 10], ['khoa_hoc', 'officer', 'facultyA', 11],
+    ['khoa', 'facultyA', 'officer', 10], ['khoa_hoc', 'facultyA', 'officer', 11],
   ]) {
     const { id, reviewId } = await response('POST', activities, 'staff', upload(submitted(scope, { ...details(day), ...filters })));
     const review = await response('GET', `${reviews}/${reviewId}`, reviewer);
     assert.equal(review.audience, 'Khoa A · K24, K25');
+    assert.ok((await response('GET', reviews, reviewer)).some(({ id_yeu_cau_duyet }) => id_yeu_cau_duyet === reviewId));
+    assert.ok((await response('GET', 'notifications', reviewer)).items.some((item) => item.reviewId === reviewId));
+    assert.ok(!(await response('GET', 'notifications', otherReviewer)).items.some((item) => item.reviewId === reviewId));
     await response('GET', `${reviews}/${reviewId}`, otherReviewer, undefined, 404);
+    await decide(reviewId, otherReviewer, 'approved', undefined, 404);
     await decide(reviewId, reviewer, 'approved');
     await publish(id);
     for (const [student, allowed] of [
@@ -531,7 +578,7 @@ test('Admin filters by faculty and cohort and can appoint a faculty head without
 test('Both department leaders can review, with one decision and no replacement while pending', async () => {
   for (const [kind, code, leader, deputy, outsider, payload] of [
     ['faculty', 'A', 'facultyA', 'deputyA', 'facultyB', submitted('khoa')],
-    ['department', 'OTHER', 'otherOfficer', 'otherClerk', 'facultyB', submitted('toan_truong')],
+    ['department', 'CTSV', 'officer', 'ctsvDeputy', 'facultyB', submitted('toan_truong')],
   ]) {
     const units = await response('GET', 'users/departments', 'admin');
     const unit = units.find((item) => item.kind === kind && item.code === code);
