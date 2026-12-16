@@ -1,0 +1,71 @@
+.calendar {
+  background: var(--surface); padding: 14px; border-radius: 18px;
+  align-self: start; color: var(--ink); font-variant-numeric: tabular-nums;
+}
+.calendar header, .calendar footer, .calendar button, .summary, .story > span, .story time, .state {
+  display: flex; align-items: center; gap: 10px;
+}
+.calendar header { justify-content: space-between }
+.calendar h2, .summary h2 { font: 650 1.04rem/1.5 var(--display); letter-spacing: -.015em }
+.calendar button { justify-content: center; min-height: 40px; min-width: 0; padding: 0 6px; border-radius: 10px }
+.calendar header button { width: 40px }
+.calendar button:disabled { opacity: .38 }
+.calendar button:enabled:hover { background: var(--tint); color: var(--accent) }
+.days { display: grid; grid-template-columns: repeat(7,1fr); text-align: center; font-size: .9rem; margin-block: 12px }
+.days :is(span,small) { line-height: 40px; color: var(--muted) }
+.days small { font-weight: 650 }
+.days button { position: relative; font-weight: 700; color: var(--positive); background: color-mix(in srgb,var(--positive) 10%,transparent) }
+.days button::after { position: absolute; bottom: 4px; content: ""; width: 4px; height: 4px; background: currentColor; border-radius: 50% }
+.days button[aria-pressed=true] { background: var(--positive); color: var(--surface) }
+.calendar footer { justify-content: center; color: var(--muted); font-size: .85rem; min-height: 44px; border-top: 1px solid var(--line) }
+.calendar footer button { color: var(--accent) }
+.board { container: board / inline-size }
+.board :global(.activity-results-filters) { margin: 0 0 20px; display: grid; grid-template-columns: minmax(0,1.4fr) repeat(2,minmax(0,1fr)); gap: 12px }
+.summary { flex-wrap: wrap; min-height: 48px; margin-bottom: 8px }
+.summary span { padding: 4px 10px; border-radius: 8px; background: var(--tint); color: var(--accent); font-size: .86rem; font-weight: 600 }
+.summary button { margin-left: auto }
+.entry { display: grid; grid-template-columns: minmax(0,1fr) 134px; gap: 12px 24px; padding: 22px; background: var(--surface); border-bottom: 1px solid var(--line) }
+.entry:first-child { border-radius: 16px 16px 0 0 }
+.entry:last-child { border-radius: 0 0 16px 16px }
+.entry:only-child { border-radius: 16px }
+.story { grid-row: span 2; display: grid; gap: 7px; align-content: start }
+.story h3 { font: 650 1.22rem/1.4 var(--display); margin: 3px 0 }
+.story a { color: var(--ink); text-decoration-color: var(--line); text-decoration-thickness: 1px }
+.story a:hover { color: var(--accent); text-decoration-color: currentColor }
+.story time,.story > span { font-size: .91rem; align-items: start; color: var(--muted) }
+.story svg { width: 17px; height: 17px; margin-top: 3px }
+.story summary { color: var(--accent); padding: 6px 0; font-weight: 600; font-size: .92rem }
+.story details p { white-space: pre-wrap; font-size: .94rem; margin-bottom: 6px }
+.state { flex-wrap: wrap }
+.facts { display: grid; align-content: start; gap: 4px; font-size: .9rem; color: var(--muted) }
+.facts strong { color: var(--ink); font-size: 1rem }
+.facts meter { width: 100%; accent-color: var(--positive) }
+.actions { align-self: end }
+.entry:not(:has(.actions > *)) .facts { align-self: center; grid-row: span 2 }
+.actions:empty { display: none }
+.actions > :is(button,a) { width: 100% }
+@container desk (min-width: 950px) {
+  :global(.activity-results):has(> .calendar) { display: grid; grid-template-columns: 300px minmax(0,1fr); gap: 28px }
+  .calendar { position: sticky; top: 88px }
+}
+@container desk (max-width: 949px) {
+  .calendar { margin-bottom: 16px; display:flex; flex-wrap:wrap; gap: 8px 18px; padding: 8px 14px; align-items:center; justify-content:center }
+  .calendar header { gap: 4px }
+  .days { min-width: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 4px 0; max-height: 112px; overflow: auto; padding: 5px }
+  .days :is(small,span) { display: none }
+  .days button { width: 44px; height: 44px }
+  .calendar footer { border: none; min-height: 30px }
+  .calendar footer:not(:has(button)) { display: none }
+}
+@container board (min-width: 571px) and (max-width: 780px) {
+  .board :global(.activity-results-filters) { grid-template-columns: 1fr 1fr }
+  .board :global(.activity-results-filters) > div { grid-column:1/-1 }
+}
+@container board (max-width: 570px) {
+  .entry,.board :global(.activity-results-filters) { grid-template-columns: minmax(0,1fr) }
+  .entry { padding: 16px }
+  .entry:not(:has(.actions > *)) .facts { grid-row:auto }
+  .facts { grid-template-columns: auto 1fr; gap: 6px 16px; align-items: center }
+  .facts meter { grid-column: 1/-1 }
+  .summary { gap: 6px }
+}

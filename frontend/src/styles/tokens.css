@@ -1,0 +1,18 @@
+:root {
+  --canvas: #f5f6fb;
+  --navigation: #e9edf7;
+  --surface: #fff;
+  --ink: #152341;
+  --muted: #485773;
+  --accent: #234ec7;
+  --tint: #eaf0ff;
+  --positive: #006953;
+  --line: #d5dee7;
+  --color-danger: #ad2c33;
+  --gutter: clamp(16px, 4vw, 64px);
+  --pad: clamp(16px, 2.3vw, 32px);
+  --radius: 16px;
+  --header-gap: clamp(4px, 1vw, 16px);
+  --shadow: 0 16px 48px #0b204226;
+  --display: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}

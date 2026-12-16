@@ -1,0 +1,66 @@
+.dialog {
+  width:min(560px,calc(100% - 24px)); max-height:92dvh; margin:auto;
+  border:0; border-radius:22px; padding:0; background:var(--surface); color:var(--ink);
+  box-shadow:0 24px 80px #07143342; --pad:clamp(16px,4vw,28px);
+}
+.dialog::backdrop { background:#08142e99; backdrop-filter:blur(4px) }
+.dialog > header,.station > header {
+  display:flex; align-items:center; gap:10px; justify-content:space-between;
+}
+.dialog > header { padding:20px var(--pad) 16px; align-items:flex-start }
+.dialog > header strong { color:var(--accent); font-size:.8rem; text-transform:uppercase; letter-spacing:.05em }
+.dialog > header h2 { font-size:1.16rem; margin-top:5px; overflow-wrap:anywhere }
+.dialog > header button { margin:-6px -8px 0 0 }
+.dialog .station { margin:0; padding:0 var(--pad) var(--pad); container-type:inline-size }
+.station > header { padding-bottom:20px; gap:6px }
+.station [role=timer] { color:var(--muted); font-size:.88rem; text-align:right; margin-left:auto }
+.station [role=timer] strong { color:var(--ink); font-variant-numeric:tabular-nums; white-space:nowrap }
+@container (max-width:360px) {
+  .station [role=timer] strong { display:block }
+  .station > header > div { gap:4px }
+  .station > header > div button { padding-inline:8px; font-size:.82rem }
+}
+.faceDialog {
+  width:min(460px,calc(100vw - 28px)); margin:auto; padding:clamp(18px,4vw,28px);
+  background:var(--surface); color:var(--ink); border-radius:22px; box-shadow:0 20px 72px #06153945;
+}
+.faceDialog::backdrop { background:#08142e96; backdrop-filter:blur(5px) }
+.faceDialog > :global(.face-scan) {
+  display:grid; grid-template-columns:minmax(0,1fr) 44px; align-items:center; gap:14px 8px;
+}
+.faceDialog h2 { font-size:1.25rem; line-height:1.3; margin:0 }
+.faceDialog :global(.dialog-close-button) { justify-self:end }
+.faceDialog :global(.face-scan) > :is(p,div) { grid-column:1/-1 }
+.faceDialog p { font-size:.95rem; line-height:1.55 }
+.faceDialog :global(.face-guide-preview) { border-radius:16px; overflow:hidden; background:#091429 }
+.faceDialog :global(.face-guide-preview) video { max-height:42dvh; object-fit:contain }
+.faceDialog :global(.face-guide-actions) { display:flex; margin:4px 0 0 }
+.faceDialog :global(.face-guide-actions) button { width:100%; min-height:48px; border-radius:12px }
+.verification { display:grid; gap:18px }
+.methods { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px }
+.methods button {
+  display:flex; align-items:center; justify-content:center; gap:6px; min-height:48px;
+  padding:8px; border:1px solid var(--line); border-radius:12px; background:var(--surface);
+  color:var(--muted); font-size:.9rem; font-weight:600;
+}
+.methods button:enabled { cursor:pointer }
+.methods button[aria-pressed=true],.methods button:hover:enabled {
+  background:var(--tint); color:var(--accent); border-color:var(--accent);
+}
+.methods button[data-done=true] { color:var(--positive); opacity:1 }
+.stage { padding:28px 16px 18px; background:var(--canvas); text-align:center; border-radius:16px; border:1px solid var(--line) }
+.radius { margin-bottom:-8px; font-size:.94rem }
+.radius strong { color:var(--ink) }
+.stage:has(> :global(.map-picker)) { padding:0; overflow:hidden }
+.stage :global(.leaflet-map-canvas) { height:clamp(160px,29dvh,230px) }
+.stage :global(.map-picker) + p { padding:12px 14px 14px }
+.stage > div[aria-hidden=true] {
+  display:grid; place-items:center; margin:4px auto 22px; width:84px; height:84px; border-radius:50%;
+  background:var(--tint); color:var(--accent); box-shadow:0 0 0 12px color-mix(in srgb,var(--accent) 6%,transparent);
+}
+.stage > div[aria-hidden=true] svg { width:40px; height:40px }
+.stage p { font-size:.94rem; max-width:40ch; margin:auto }
+.verification [role=alert] { color:var(--color-danger) }
+.action { min-height:48px; border:0; border-radius:12px; background:#087952; font-weight:700; color:white; cursor:pointer }
+.action:hover:enabled { background:#065f42 }
+.action:disabled { background:var(--navigation); color:var(--muted); cursor:not-allowed }

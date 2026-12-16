@@ -1,0 +1,25 @@
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --navigation: #122132;
+  --canvas: #0d1824;
+  --surface: #162639;
+  --ink: #f1f6ff;
+  --muted: #b3c5da;
+  --line: #35495e;
+  --accent: #aac7ff;
+  --tint: #223b5c;
+  --positive: #72dfbc;
+  --color-danger: #ffa9a2;
+}
+html[data-theme="eye-care"] {
+  --canvas: #f4f0e4;
+  --navigation: #e8e7d7;
+  --surface: #fffbef;
+  --ink: #283932;
+  --muted: #526358;
+  --line: #d6d5bf;
+  --accent: #185d54;
+  --tint: #e0ecdd;
+  --positive: #226032;
+  --color-danger: #982f24;
+}
