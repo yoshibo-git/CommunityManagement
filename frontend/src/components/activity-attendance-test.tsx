@@ -1,5 +1,9 @@
 'use client';
 
+import { useRouter } from 'next/navigation';
+import styles from './attendance-dialog.module.css';
+import workspace from './workspace.module.css';
+import { Icon } from './icon';
 import { DialogCloseButton } from './dialog-close-button';
 
 import { useEffect, useId, useRef, useState } from 'react';
@@ -10,9 +14,10 @@ import { useToast } from './toast';
 
 const sessionTypes = ['check_in', 'check_out'] as const;
 
-export function ActivityAttendanceTest({ student, activity, serverTime, initialProof }: {
-  student: boolean; activity: SystemActivity; serverTime: string; initialProof?: { proof: string; sessionId: number };
+export function ActivityAttendanceTest({ student, activity, serverTime, initialProof, popup = false }: {
+  popup?: boolean; student: boolean; activity: SystemActivity; serverTime: string; initialProof?: { proof: string; sessionId: number };
 }) {
+  const router = useRouter();
   const snapshot = Date.parse(serverTime);
   const [clock, setClock] = useState(snapshot);
   const now = Math.max(snapshot, clock);
@@ -40,26 +45,36 @@ export function ActivityAttendanceTest({ student, activity, serverTime, initialP
   const countdown = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
     .map((value) => String(value).padStart(2, '0')).join(':');
 
-  return <section id="activity-attendance" className="surface activity-detail">
-    <div className="activity-detail-section-heading"><h2>Điểm danh</h2></div>
-    <div className="evidence-tabs" role="group" aria-label="Phiên điểm danh">
-      {sessionTypes.map((item) => <button type="button" key={item} className="button button-outline"
+  return <section id={popup ? undefined : 'activity-attendance'} className={popup ? styles.station : 'record-register attendance-station'}>
+    <header className={popup ? undefined : 'record-register-heading'}>
+    {!popup && <h2>Điểm danh</h2>}
+    <div className={popup ? workspace.activityTabs : 'attendance-switch'} role="group" aria-label="Phiên điểm danh">
+      {sessionTypes.map((item) => <button type="button" key={item} className={popup ? undefined : 'button button-outline'}
         aria-pressed={type === item} onClick={() => setType(item)}>{item === 'check_in' ? 'Check-in' : 'Check-out'}</button>)}
     </div>
+    {popup && !attended && !ended && (open || (start !== null && now < start)) &&
+      <p role="timer">{open ? 'Còn lại' : 'Vui lòng đợi'} <strong>{countdown}</strong></p>}
+    </header>
+    <div className="attendance-station-body">
     {attended ? <p role="status">Bạn đã điểm danh phiên này.</p>
       : ended && activity.registrationStatus ? <p role="status">Bạn đã bỏ lỡ thực hiện điểm danh.</p>
-        : session ? <AttendanceVerification key={session.id} student={student} activityId={activity.id} sessionId={session.id}
-          registered={activity.registrationStatus === 'registered'} location={activity.attendanceLocation}
+        : session ? <AttendanceVerification key={session.id} popup={popup} student={student} activityId={activity.id} sessionId={session.id}
+          registered={activity.registrationStatus === 'registered'} location={activity.attendanceLocation} radius={session.radius}
           initialProof={initialProof?.sessionId === session.id ? initialProof.proof : undefined}
           sessionOpen={open} countdownText={open ? `Còn ${countdown} để thực hiện điểm danh`
             : start !== null && now < start ? `Còn ${countdown} để bắt đầu điểm danh.` : undefined}
-          onConfirmed={() => setConfirmed((current) => [...current, session.id])} />
+          onConfirmed={() => {
+            setConfirmed((current) => [...current, session.id]);
+            if (popup) router.refresh();
+          }} />
           : <p>Chưa có phiên {type === 'check_in' ? 'Check-in' : 'Check-out'}.</p>}
+    </div>
   </section>;
 }
 
-function AttendanceVerification({ student, activityId, sessionId, registered, location, initialProof, sessionOpen, countdownText, onConfirmed }: {
-  student: boolean; activityId: number; sessionId: number; registered: boolean; location?: SystemActivity['attendanceLocation'];
+function AttendanceVerification({ popup, student, activityId, sessionId, registered, location, radius, initialProof, sessionOpen, countdownText, onConfirmed }: {
+  radius?: number | null;
+  popup: boolean; student: boolean; activityId: number; sessionId: number; registered: boolean; location?: SystemActivity['attendanceLocation'];
   initialProof?: string; sessionOpen: boolean; countdownText?: string; onConfirmed: () => void;
 }) {
   const [proof, setProof] = useState(initialProof);
@@ -70,10 +85,20 @@ function AttendanceVerification({ student, activityId, sessionId, registered, lo
   const [gpsVerified, setGpsVerified] = useState(false);
   const [locating, setLocating] = useState(false);
   const [cameraOpen, setCameraOpen] = useState(false);
+  const [method, setMethod] = useState<'gps' | 'face'>('gps');
+  const complete = gpsVerified && faceVerified;
+  const useFace = !faceVerified && (gpsVerified || method === 'face');
+  const busy = preparing || locating || cameraOpen || confirming;
   const dialog = useRef<HTMLDialogElement>(null);
   const faceDialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const toast = useToast();
+
+  const [error, setError] = useState('');
+  function reportError(message: string) {
+    if (popup) setError(message);
+    else toast('error', message);
+  }
 
   function renewVerification() {
     setProof(undefined);
@@ -90,13 +115,13 @@ function AttendanceVerification({ student, activityId, sessionId, registered, lo
       });
       const result = await response.json() as { proof?: string; message?: string };
       if (!response.ok || !result.proof) {
-        toast('error', result.message ?? 'Không thể bắt đầu điểm danh.');
+        reportError(result.message ?? 'Không thể bắt đầu điểm danh.');
         return;
       }
       setProof(result.proof);
       return result.proof;
     } catch {
-      toast('error', 'Không thể bắt đầu điểm danh. Vui lòng thử lại.');
+      reportError('Không thể bắt đầu điểm danh. Vui lòng thử lại.');
     } finally {
       setPreparing(false);
     }
@@ -114,7 +139,7 @@ function AttendanceVerification({ student, activityId, sessionId, registered, lo
     if (!enabled || preparing || locating || confirming) return;
     setGpsVerified(false);
     if (!navigator.geolocation || !window.isSecureContext) {
-      toast('error', 'Hãy mở trang qua localhost hoặc HTTPS để dùng GPS.');
+      reportError('Hãy mở trang qua localhost hoặc HTTPS để dùng GPS.');
       return;
     }
     setLocating(true);
@@ -131,13 +156,13 @@ function AttendanceVerification({ student, activityId, sessionId, registered, lo
       const result = await response.json() as { verified?: boolean; code?: string; message?: string };
       if (!response.ok || result.verified !== true) {
         if (result.code === 'QR_EXPIRED') renewVerification();
-        toast('error', result.message ?? 'Không thể xác thực vị trí GPS.');
+        reportError(result.message ?? 'Không thể xác thực vị trí GPS.');
         return;
       }
       setGpsVerified(true);
     } catch (error) {
       const code = error && typeof error === 'object' && 'code' in error ? error.code : undefined;
-      toast('error', code === 1 ? 'Hãy cấp quyền vị trí trong trình duyệt rồi thử lại.'
+      reportError(code === 1 ? 'Hãy cấp quyền vị trí trong trình duyệt rồi thử lại.'
         : code === 3 ? 'Đã hết thời gian lấy vị trí GPS. Vui lòng quét lại.' : 'Không thể xác thực vị trí GPS. Vui lòng thử lại.');
     } finally {
       setLocating(false);
@@ -154,7 +179,7 @@ function AttendanceVerification({ student, activityId, sessionId, registered, lo
       const result = await response.json() as { confirmed?: boolean; code?: string; message?: string };
       if (!response.ok || result.confirmed !== true) {
         if (result.code === 'PROOF_MISSING' || result.code === 'QR_EXPIRED') renewVerification();
-        toast('error', result.message ?? 'Không thể lưu kết quả điểm danh.');
+        reportError(result.message ?? 'Không thể lưu kết quả điểm danh.');
         return;
       }
       dialog.current?.close();
@@ -162,41 +187,82 @@ function AttendanceVerification({ student, activityId, sessionId, registered, lo
       toast('success', 'Đã lưu kết quả điểm danh.');
     } catch {
       renewVerification();
-      toast('error', 'Không thể xác nhận kết quả. Vui lòng thực hiện lại hai bước xác thực.');
+      reportError('Không thể xác nhận kết quả. Vui lòng thực hiện lại hai bước xác thực.');
     } finally {
       setConfirming(false);
     }
   }
 
   return <>
-    {countdownText && <p className="activity-attendance-countdown" role="timer">{countdownText}</p>}
-    <div className="activity-attendance-steps">
+    {!popup && countdownText && <p className="activity-attendance-countdown" role="timer">{countdownText}</p>}
+    {popup ? <div className={styles.verification}>
+      <div className={styles.methods} role="group" aria-label="Chọn cách xác thực">
+        <button type="button" disabled={busy || gpsVerified || !enabled} aria-pressed={!complete && !useFace}
+          data-done={gpsVerified} onClick={() => { setMethod('gps'); setError(''); }}>
+          {gpsVerified && <Icon name="check" />}{gpsVerified ? 'Đã xác thực GPS' : 'Xác thực GPS'}
+        </button>
+        <button type="button" disabled={busy || faceVerified || !enabled} aria-pressed={useFace}
+          data-done={faceVerified} onClick={() => { setMethod('face'); setError(''); }}>
+          {faceVerified && <Icon name="check" />}{faceVerified ? 'Đã xác thực khuôn mặt' : 'Xác thực khuôn mặt'}
+        </button>
+      </div>
+      <p className={styles.radius}>Bán kính điểm danh: <strong>{radius != null ? `${radius} m` : 'Chưa cấu hình'}</strong></p>
+      <div className={styles.stage}>
+        {!complete && !useFace && location ? <PinnedLocationMap {...location} /> :
+        <div aria-hidden="true">{complete ? <Icon name="check" /> : useFace
+          ? <svg viewBox="0 0 48 48" width="44" height="44" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
+            <path d="M5 14V5h9m20 0h9v9M5 34v9h9m20 0h9v-9M16 17v4m16-4v4m-8-4v9h-3m-5 5q8 8 16 0" />
+          </svg> : <Icon name="location" />}</div>}
+        {(!enabled || complete || useFace) && <p role="status">{!enabled ? 'Phiên điểm danh chưa mở hoặc đã đóng.'
+          : complete ? 'Đã xác thực vị trí và khuôn mặt. Hãy xác nhận để lưu điểm danh.'
+          : 'Hãy nhìn thẳng vào camera ở nơi đủ sáng.'}</p>}
+      </div>
+      {error && <p role="alert">{error}</p>}
+      <button className={styles.action} type="button" disabled={!enabled || busy}
+        onClick={() => {
+          setError('');
+          if (complete) void confirmAttendance();
+          else if (useFace) void openCamera();
+          else void verifyGps();
+        }}>
+        {confirming ? 'Đang lưu…' : locating ? 'Đang xác thực vị trí…' : preparing ? 'Đang chuẩn bị…'
+          : complete ? 'Hoàn tất điểm danh' : 'Tiến hành xác thực'}
+      </button>
+    </div> : <div className="attendance-verification">
       <div>
+      {registered && <section className="activity-attendance-location">
+        <h3>Vị trí tổ chức</h3>
+        {location && <PinnedLocationMap {...location} />}
+        <p>Vui lòng tới địa điểm tổ chức để thực hiện điểm danh.</p>
+      </section>}
+      </div>
+      <section className="attendance-checklist" aria-label="Xác thực điểm danh">
+      <h3>Xác thực danh tính và vị trí</h3>
+      <ol className="activity-attendance-steps verification-steps">
+      <li>
         <button type="button" className="button button-outline" disabled={!enabled || preparing || locating || confirming}
           onClick={() => void openCamera()}>Xác thực Face ID</button>
         <input type="checkbox" aria-label="Đã xác thực Face ID" checked={faceVerified} disabled />
-      </div>
-      {registered && <section className="activity-attendance-location">
-        {location && <PinnedLocationMap {...location} />}
-        <p>Ghi chú : Vui lòng tới địa điểm tổ chức để thực hiện điểm danh.</p>
-      </section>}
-      <div>
+      </li>
+      <li>
         <button type="button" className="button button-outline" disabled={!enabled || preparing || locating || confirming} onClick={() => void verifyGps()}>
           {locating ? 'Đang quét GPS…' : 'Quét GPS'}
         </button>
         <input type="checkbox" aria-label="Đã xác thực vị trí GPS" checked={gpsVerified} disabled />
-      </div>
-    </div>
+      </li>
+    </ol>
     <div className="face-guide-actions">
       <button type="button" className="button button-primary" disabled={!enabled || confirming || locating}
         onClick={() => faceVerified && gpsVerified ? void confirmAttendance() : dialog.current?.showModal()}>
         {confirming ? 'Đang lưu…' : 'Xác nhận'}
       </button>
     </div>
-    {enabled && <dialog ref={faceDialog} className="surface face-guide" aria-label="Xác thực khuôn mặt" onClose={() => setCameraOpen(false)}>
+      </section>
+    </div>}
+    {enabled && <dialog ref={faceDialog} className={styles.faceDialog} aria-label="Xác thực khuôn mặt" onClose={() => setCameraOpen(false)}>
       {cameraOpen && proof && <FaceEnrollment purpose="attendance" activityId={activityId} proof={proof}
         onCancel={() => faceDialog.current?.close()}
-        onProofExpired={() => { faceDialog.current?.close(); renewVerification(); }}
+        onProofExpired={() => { faceDialog.current?.close(); renewVerification(); setError('Phiên xác thực đã hết hạn. Vui lòng xác thực lại cả hai bước.'); }}
         onComplete={() => {
           if (!faceDialog.current?.open) return;
           setFaceVerified(true);

@@ -15,30 +15,20 @@ for (const account of [
     await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
     await expect(page).toHaveURL(account.role === 'admin' ? '/system' : '/');
     await page.goto('/');
-    const trigger = page.getByRole('banner').getByRole('button', { name: account.name, exact: true });
+    const trigger = page.getByRole('banner').getByRole('link', { name: account.name, exact: true });
     const bell = page.getByRole('banner').getByRole('button', { name: /^Thông báo:/ });
     await expect(bell).toBeVisible();
     const bellBox = await bell.boundingBox(), accountBox = await trigger.boundingBox();
     expect(bellBox!.x + bellBox!.width).toBeLessThanOrEqual(accountBox!.x);
     await bell.click(); await expect(page.getByRole('region', { name: 'Thông báo', exact: true })).toBeVisible();
     await page.keyboard.press('Escape');
+    await expect(trigger).toHaveAttribute('href', '/system?view=overview');
     await trigger.click();
-    const menu = page.getByRole('navigation', { name: 'Tài khoản', exact: true });
-    const menuLinkCount = account.role === 'admin' ? 1 : 2;
-    await expect(menu.getByRole('link')).toHaveCount(menuLinkCount);
-    await expect(menu.locator('svg')).toHaveCount(menuLinkCount + 1);
-    const profileLink = menu.getByRole('link', { name: 'Hồ sơ', exact: true });
-    await expect(menu.getByRole('link', { name: 'Xét duyệt hoạt động' })).toHaveCount(0);
-    const destination = account.role === 'admin' ? 'Danh mục' : 'Hoạt động';
-    await expect(menu.getByRole('link', { name: destination, exact: true })).toBeVisible();
-    await page.keyboard.press('Escape');
-    await expect(menu).not.toBeVisible(); await expect(trigger).toBeFocused();
-    await trigger.click();
-    await page.getByRole('heading', { level: 1 }).click();
-    await expect(menu).not.toBeVisible();
-    await trigger.click(); await menu.getByRole('link', { name: destination, exact: true }).click();
-    await expect(page.getByRole('banner')).toBeVisible(); await expect(page.getByRole('contentinfo')).toBeVisible();
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText(destination);
+    await expect(page).toHaveURL('/system?view=overview');
+    const destination = account.role === 'admin' ? 'Tài khoản' : account.role === 'staff' ? 'Theo dõi xét duyệt' : 'Khám phá hoạt động';
+    await page.getByRole('navigation', { name: 'Điều hướng workspace' }).getByRole('link', { name: destination, exact: true }).click();
+    await expect(page.getByRole('banner')).toBeVisible(); await expect(page.getByRole('contentinfo')).toHaveCount(0);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(account.role === 'admin' ? 'Tài khoản' : account.role === 'staff' ? 'Theo dõi xét duyệt' : 'Khám phá hoạt động');
     await expect(page.getByRole('link', { name: 'Đề xuất hoạt động', exact: true })).toHaveCount(0);
     if (account.role === 'admin') {
       const accountTabs = page.getByRole('group', { name: 'Nhóm tài khoản' });
@@ -66,8 +56,8 @@ for (const account of [
       await page.getByRole('button', { name: 'Hủy', exact: true }).click();
       await accountDetail.getByRole('button', { name: 'Đóng', exact: true }).click();
       await expect(page.getByRole('navigation', { name: 'Các mục hoạt động' })).toHaveCount(0);
-      const categories = page.getByRole('group', { name: 'Danh mục quản trị' });
-      await expect(categories.getByRole('button')).toHaveText(['Tài khoản', 'Phòng ban', 'Điểm hoạt động']);
+      const categories = page.getByRole('navigation', { name: 'Điều hướng workspace' });
+      await expect(categories.getByRole('link')).toHaveText(['Tổng quan', 'Tài khoản', 'Khoa và phòng ban', 'Điểm hoạt động']);
       await expect(page.getByRole('combobox', { name: 'Khoa', exact: true })).toBeVisible();
       await expect(page.getByRole('combobox', { name: 'Khóa học', exact: true })).toBeVisible();
       await expect(page.getByRole('combobox', { name: 'Vai trò' })).toHaveCount(0);
@@ -89,7 +79,7 @@ for (const account of [
       await expect(page.getByRole('dialog', { name: 'Tạo tài khoản' })).toHaveCount(0);
       const create = page.getByRole('main');
       await expect(create.getByLabel('Mật khẩu tạm')).toHaveCount(0);
-      await expect(create.getByRole('link', { name: 'Quay lại danh sách tài khoản' }).locator('svg')).toHaveCount(1);
+      await expect(create.getByRole('link', { name: 'Quay lại danh sách tài khoản' })).toHaveCount(0);
       await expect(create.getByRole('region', { name: 'Quản lý tài khoản' })).toBeVisible();
       const uploads = create.getByRole('region', { name: 'Danh sách tải lên' });
       await expect(uploads.getByRole('button', { name: 'Hướng dẫn', exact: true })).toHaveCount(0);
@@ -146,12 +136,16 @@ for (const account of [
       await expect(filename).toHaveValue('');
       await expect(confirmAccount).toBeEnabled();
       await expect(create.getByRole('button', { name: 'Hủy', exact: true })).toHaveCount(0);
-      await create.getByRole('link', { name: 'Quay lại danh sách tài khoản' }).click();
+      await page.getByRole('navigation', { name: 'Điều hướng workspace' }).getByRole('link', { name: 'Tài khoản', exact: true }).click();
       await expect(page).toHaveURL('/system?view=accounts');
     } else {
-      const tabs = page.getByRole('navigation', { name: 'Các mục hoạt động' });
-      const labels = account.role === 'sinh_vien' ? ['Hoạt động', 'Kết quả tham gia', 'Minh chứng'] : ['Hoạt động', 'Điểm danh', 'Lịch sử hoạt động', 'Minh chứng'];
-      await expect(tabs.getByRole('link')).toHaveText(labels);
+      const student = account.role === 'sinh_vien';
+      const tabs = page.getByRole('navigation', { name: student ? 'Điều hướng workspace' : 'Các mục hoạt động' });
+      const labels = student ? ['Khám phá hoạt động', 'Nhiệm vụ hoạt động', 'Minh chứng bên ngoài'] : ['Hoạt động', 'Điểm danh', 'Lịch sử hoạt động', 'Minh chứng'];
+      if (student) await expect(tabs.getByRole('link', { name: 'Kết quả tham gia' })).toHaveCount(0);
+      await expect(tabs.getByRole('link')).toHaveText(student
+        ? ['Tổng quan', 'Khám phá hoạt động', 'Nhiệm vụ hoạt động', 'Minh chứng bên ngoài']
+        : labels);
       if (account.role === 'staff') {
         const group = page.getByRole('group', { name: 'Nhóm hoạt động' });
         await expect(group.getByRole('button', { name: 'Xét duyệt', exact: true })).toHaveAttribute('aria-pressed', 'true');
@@ -160,11 +154,10 @@ for (const account of [
       for (const label of labels) {
         await tabs.getByRole('link', { name: label, exact: true }).click();
         await expect(tabs.getByRole('link', { name: label, exact: true })).toHaveAttribute('aria-current', 'page');
-        await expect(page.getByRole('banner')).toBeVisible(); await expect(page.getByRole('contentinfo')).toBeVisible();
+        await expect(page.getByRole('banner')).toBeVisible(); await expect(page.getByRole('contentinfo')).toHaveCount(0);
         if (label !== 'Hoạt động') {
           const back = page.getByRole('link', { name: 'Quay lại', exact: true });
-          await expect(back).toHaveAttribute('href', '/system?view=activities');
-          await expect(back.locator('svg')).toHaveCount(1);
+          await expect(back).toHaveCount(0);
         }
       }
       if (account.role === 'staff') {
@@ -180,37 +173,29 @@ for (const account of [
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       await page.screenshot({ path: testInfo.outputPath(`system-${width}.png`), fullPage: true });
     }
-    await trigger.click();
+    const workspaceAccount = page.getByRole('region', { name: 'Tài khoản', exact: true });
+    const workspaceProfile = workspaceAccount.getByRole('link', { name: 'Hồ sơ cá nhân', exact: true });
     if (account.role === 'admin') {
-      await expect(profileLink).toHaveCount(0);
+      await expect(workspaceProfile).toHaveCount(0);
       await page.goto('/system?view=profile');
       await expect(page.getByRole('heading', { name: 'Trang bạn tìm hiện không tồn tại' })).toBeVisible();
     } else {
-      await profileLink.click();
+      await workspaceProfile.click();
       await expect(page.getByRole('heading', { level: 1 })).toHaveText('Hồ sơ cá nhân');
     }
-    await expect(page.getByRole('banner')).toBeVisible(); await expect(page.getByRole('contentinfo')).toBeVisible();
+    await expect(page.getByRole('banner')).toBeVisible(); await expect(page.getByRole('contentinfo')).toHaveCount(0);
     await page.goto('/proposals'); await expect(page).toHaveURL('/');
     await page.setViewportSize({ width: 390, height: 844 });
     await page.getByRole('button', { name: 'Mở menu', exact: true }).click();
     const drawer = page.getByRole('dialog');
-    const mobileTrigger = drawer.getByRole('button', { name: account.name, exact: true });
-    await mobileTrigger.click(); await page.keyboard.press('Escape');
-    await expect(menu).not.toBeVisible(); await expect(drawer).toBeVisible(); await expect(mobileTrigger).toBeFocused();
+    const mobileTrigger = drawer.getByRole('link', { name: account.name, exact: true });
     await mobileTrigger.press('Enter');
-    if (account.role === 'admin') {
-      await expect(profileLink).toHaveCount(0);
-      await menu.getByRole('link', { name: destination, exact: true }).click();
-      await expect(page).toHaveURL('/system?view=accounts');
-    } else {
-      await profileLink.click();
-      await expect(page).toHaveURL('/system?view=profile');
-    }
+    await expect(page).toHaveURL('/system?view=overview');
     await expect(drawer).not.toBeVisible();
     const sid = (await context.cookies()).find((cookie) => cookie.name === 'cm_sid');
     expect(sid?.httpOnly).toBe(true);
     await page.setViewportSize({ width: 1440, height: 900 });
-    await trigger.click(); await menu.getByRole('button', { name: 'Đăng xuất', exact: true }).click();
+    await workspaceAccount.getByRole('button', { name: 'Đăng xuất', exact: true }).click();
     await expect(page).toHaveURL('/login');
     await page.goto('/system'); await expect(page).toHaveURL('/login');
   });
@@ -233,14 +218,15 @@ test('public feed lists persisted posts without search; login failure never clai
   expect(await page.evaluate(() => localStorage.length)).toBe(0);
 });
 
-test('account dropdown logs out directly from the homepage', async ({ page }) => {
+test('account link opens the dashboard with logout available', async ({ page }) => {
   await page.goto('/login');
   await page.getByLabel('Mã số định danh').fill('canbo1');
   await page.getByLabel('Mật khẩu', { exact: true }).fill(password!);
   await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
   await expect(page).toHaveURL('/');
-  await page.getByRole('button', { name: 'Cán bộ 1', exact: true }).click();
-  await page.getByRole('navigation', { name: 'Tài khoản', exact: true }).getByRole('button', { name: 'Đăng xuất', exact: true }).click();
+  await page.getByRole('link', { name: 'Cán bộ 1', exact: true }).click();
+  await expect(page).toHaveURL('/system?view=overview');
+  await page.getByRole('region', { name: 'Tài khoản', exact: true }).getByRole('button', { name: 'Đăng xuất', exact: true }).click();
   await expect(page).toHaveURL('/login');
   await expect(page.getByRole('banner').getByRole('link', { name: 'Đăng nhập', exact: true })).toBeVisible();
   await expect(page.getByRole('banner').getByRole('link', { name: 'Đề xuất hoạt động', exact: true })).toBeVisible();
@@ -297,7 +283,7 @@ test('admin: department leadership can be edited from the unit code', async ({ p
   await page.getByLabel('Mật khẩu', { exact: true }).fill(password!);
   await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
   await expect(page).toHaveURL('/system');
-  const categories = page.getByRole('group', { name: 'Danh mục quản trị' });
+  const categories = page.getByRole('navigation', { name: 'Điều hướng workspace' });
   const ctsv = {
     kind: 'department', code: 'CTSV', name: 'Phòng CTSV', heads: ['Trưởng phòng mẫu'], deputies: ['Phó phòng mẫu'],
     headId: 1, deputyId: 2,
@@ -326,7 +312,7 @@ test('admin: department leadership can be edited from the unit code', async ({ p
       ctsv,
     ] });
   });
-  await categories.getByRole('button', { name: 'Phòng ban' }).click();
+  await categories.getByRole('link', { name: 'Khoa và phòng ban' }).click();
   const departments = page.getByRole('region', { name: 'Danh sách phòng ban' });
   await expect(departments.getByRole('columnheader')).toHaveText(['Mã đơn vị', 'Tên đơn vị', 'Trưởng đơn vị', 'Phó đơn vị', 'Thao tác']);
   const professional = page.getByRole('button', { name: 'Đơn vị chuyên môn', exact: true });

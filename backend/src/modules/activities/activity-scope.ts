@@ -8,8 +8,6 @@ type Officer = {
   trang_thai: string;
 };
 type ActivityScope = { pham_vi: string | null; id_khoa: string | null };
-export const needsActivityReview = (activity: { id_de_xuat: number | null; id_don_vi: number | null; pham_vi: string | null }) =>
-  (activity.id_de_xuat === null && activity.id_don_vi === null) || activity.pham_vi !== null;
 
 export function studentActivityScope(student: { id_khoa: string | null; id_khoa_hoc: number | null }): Prisma.hoat_dongWhereInput[] {
   const cohort = student.id_khoa_hoc === null ? [] : [{ hoat_dong_khoa_hoc: { some: { id_khoa_hoc: student.id_khoa_hoc } } }];
@@ -27,7 +25,7 @@ export const facultyReviewPositions = ['truong_khoa', 'pho_khoa'];
 export const ctsvDepartmentCode = 'CTSV';
 export const departmentReviewPositions = ['truong_phong', 'pho_phong'];
 export const usesFacultyReview = (activity: ActivityScope) =>
-  activity.pham_vi === 'khoa' || (activity.pham_vi === 'khoa_hoc' && activity.id_khoa !== null);
+  activity.pham_vi === 'khoa';
 
 export function canReviewActivity(officer: Officer, activity: ActivityScope) {
   if (officer.trang_thai !== 'active') return false;

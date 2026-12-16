@@ -13,7 +13,7 @@ export class RegistrationsService {
     if (!Number.isSafeInteger(activityId) || activityId < 1 || activityId > 4294967295 ||
       !Number.isSafeInteger(page) || page < 1 || page > 10000000) throw new BadRequestException();
     const activity = await this.prisma.hoat_dong.findFirst({
-      where: { id_hoat_dong: activityId, id_nguoi_tao: principal.id, trang_thai: { not: 'draft' } },
+      where: { id_hoat_dong: activityId, id_nguoi_tao: principal.id, trang_thai: { notIn: ['draft', 'pending_approve'] } },
       select: {
         _count: { select: { dang_ky_hoat_dong: true } },
         dang_ky_hoat_dong: {

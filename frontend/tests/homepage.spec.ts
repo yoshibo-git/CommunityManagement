@@ -28,7 +28,7 @@ test('session lookup failure displays an error without presenting guest-only act
   await expect(page.getByRole('link', { name: 'Đề xuất hoạt động', exact: true })).toHaveCount(0);
 });
 
-test('homepage uses equal news/activity columns and header links reach public sections and footer', async ({ page }) => {
+test('homepage uses equal news/activity columns and mobile links reach public sections and footer', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/');
   const news = await page.locator('#tin-tuc').boundingBox();
@@ -37,13 +37,22 @@ test('homepage uses equal news/activity columns and header links reach public se
   expect(Math.abs(news!.width - activities!.width)).toBeLessThan(1);
   expect(Math.abs(news!.y - activities!.y)).toBeLessThan(1);
   expect(activities!.x).toBeGreaterThan(news!.x);
-  const navigation = page.getByRole('navigation', { name: 'Điều hướng chính' });
-  await expect(navigation.getByRole('link')).toHaveText(['Trang chủ', 'Tin tức', 'Liên hệ']);
+  await expect(page.getByRole('banner').getByRole('navigation')).toHaveCount(0);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const openMenu = page.getByRole('button', { name: 'Mở menu' });
+  await openMenu.click();
+  const navigation = page.getByRole('navigation', { name: 'Điều hướng di động' });
+  await expect(navigation.getByRole('link')).toHaveText(['Trang chủ', 'Tin tức', 'Hoạt động', 'Liên hệ']);
   await navigation.getByRole('link', { name: 'Tin tức', exact: true }).click();
-  await expect(page).toHaveURL('/#bang-tin');
+  await expect(page).toHaveURL('/#tin-tuc');
+  await openMenu.click();
+  await navigation.getByRole('link', { name: 'Hoạt động', exact: true }).click();
+  await expect(page).toHaveURL('/#hoat-dong');
+  await openMenu.click();
   await navigation.getByRole('link', { name: 'Liên hệ', exact: true }).click();
   await expect(page).toHaveURL('/#lien-he');
   await expect(page.getByRole('contentinfo')).toBeInViewport();
+  await openMenu.click();
   await navigation.getByRole('link', { name: 'Trang chủ', exact: true }).click();
   await expect(page).toHaveURL('/');
 });

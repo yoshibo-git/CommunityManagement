@@ -82,14 +82,16 @@ test('zoom controls never prompt about unsaved changes; leaving the editor still
   await page.getByRole('button', { name: 'Phóng to', exact: true }).click();
   await page.getByRole('button', { name: 'Thu nhỏ', exact: true }).click();
   expect(dialogs).toEqual([]);
-  await page.getByRole('link', { name: 'Quay lại', exact: true }).click();
-  expect(dialogs).toEqual(['confirm']);
+  const activityNavigation = page.getByRole('navigation', { name: 'Điều hướng workspace' }).getByRole('link', { name: 'Quản lý hoạt động', exact: true });
+  await activityNavigation.click();
+  const leaveDialog = page.getByRole('dialog', { name: 'Hoạt động chưa được lưu' });
+  await expect(leaveDialog).toBeVisible();
+  await leaveDialog.getByRole('button', { name: 'Tiếp tục chỉnh sửa' }).click();
   await expect(page).toHaveURL('/system?view=activities&editor=new');
   page.off('dialog', dismiss);
-  page.once('dialog', async (dialog) => { dialogs.push(dialog.type()); await dialog.accept(); });
-  await page.getByRole('link', { name: 'Quay lại', exact: true }).click();
-  await expect(page).toHaveURL('/system?view=activities');
-  expect(dialogs).toEqual(['confirm', 'confirm']);
+  await activityNavigation.click();
+  await leaveDialog.getByRole('button', { name: 'Rời khỏi trang' }).click();
+  await expect(page).toHaveURL('/system?view=activities&group=upcoming');
 });
 
 test('failed tiles display a retry state; retry removes the previous map cleanly', async ({ page }) => {

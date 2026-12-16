@@ -3,14 +3,15 @@
 import { DialogCloseButton } from './dialog-close-button';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useRecordSearch } from './record-search';
+import { ActivityDisclosure } from './activity-row';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { SelectField } from './select-field';
 import { useToast } from './toast';
 import { AccountImport, type ImportRow } from './account-import';
 import { AdminActionDialog } from './admin-action-dialog';
 import { AdminDepartments } from './admin-departments';
-import { BackLink } from './back-link';
 import type { SystemActivity } from '@/lib/workspace';
 
 const roles: Record<string, string> = { user: 'Người dùng', sinh_vien: 'Sinh viên', staff: 'Quản lý', can_bo_chuc_nang: 'Cán bộ chức năng', can_bo_khoa: 'Cán bộ khoa', admin: 'Quản trị viên' };
@@ -21,7 +22,6 @@ const accountTabs = [
   { role: 'can_bo_khoa', label: 'Chuyên môn' },
   { role: 'can_bo_chuc_nang', label: 'Chức năng' },
 ] as const;
-const categories = { accounts: 'Tài khoản', faculties: 'Phòng ban', points: 'Điểm hoạt động' } as const;
 const statuses: Record<string, string> = {
   pending_activation: 'Chờ kích hoạt', pending_faceio: 'Chờ đăng ký khuôn mặt', active: 'Đang hoạt động', locked: 'Đã khóa',
 };
@@ -63,7 +63,10 @@ async function fetchAccountPage(params: string, signal: AbortSignal) {
 
 export function AdminAccounts({ activities, creating = false }: { activities: SystemActivity[]; creating?: boolean }) {
   const router = useRouter();
-  const [category, setCategory] = useState<keyof typeof categories>('accounts');
+  const currentCategory = useSearchParams().get('category');
+  const category = currentCategory === 'faculties' || currentCategory === 'points' ? currentCategory : 'accounts';
+  const pointSearch = useRecordSearch('Tìm tên hoạt động');
+  const pointRows = category === 'points' ? activities.filter(activity => pointSearch.matches(activity.name)) : [];
   const [accountRole, setAccountRole] = useState<(typeof accountTabs)[number]['role']>('sinh_vien');
   const [cohorts, setCohorts] = useState<{ id_khoa_hoc: number; ten_khoa_hoc: string }[]>([]);
   const [query, setQuery] = useState('');
@@ -325,12 +328,11 @@ export function AdminAccounts({ activities, creating = false }: { activities: Sy
   const facultyPlaceholder = loadingFaculties ? 'Đang tải danh sách khoa…' : faculties?.length === 0 ? 'Chưa có dữ liệu khoa' : 'Chọn khoa';
   const facultyRetry = !faculties && !loadingFaculties && <button type="button" className="text-button" onClick={() => void loadFaculties()}>Tải lại danh sách khoa</button>;
 
-  if (creating) return <div className="container system-workspace">
-    <BackLink href="/system?view=accounts">Quay lại danh sách tài khoản</BackLink>
+  if (creating) return <div className="container system-workspace account-creation">
     <div className="workspace-heading"><h1>Tạo tài khoản</h1></div>
-    <div className="activity-detail-grid account-create-grid">
+    <div className="account-create-grid">
     <section className="surface activity-detail" aria-labelledby="account-management-title">
-      <div className="activity-detail-section-heading"><h2 id="account-management-title">Quản lý tài khoản</h2></div>
+    <div className="activity-detail-section-heading"><h2 id="account-management-title">Quản lý tài khoản</h2></div>
       <form key={selectedImport?.line ?? (importFile ? 'import' : 'manual')} onSubmit={(event) => { event.preventDefault(); void confirmAccount(event.currentTarget); }}>
         <fieldset className="account-form-grid" disabled={saving || importing || (!!importFile && !selectedImport)}>
           <label className="field">Mã số định danh<input name="username" defaultValue={selectedImport?.username} maxLength={100} required /></label>
@@ -381,14 +383,7 @@ export function AdminAccounts({ activities, creating = false }: { activities: Sy
   </div>;
 
   return <>
-    <div className="workspace-tabs" role="group" aria-label="Danh mục quản trị">
-      {(Object.keys(categories) as (keyof typeof categories)[]).map((key) => (
-        <button key={key} type="button" className="button button-outline" aria-pressed={category === key} onClick={() => {
-          setCategory(key);
-        }}>{categories[key]}</button>
-      ))}
-    </div>
-    {category === 'accounts' && <>
+    {category === 'accounts' && <section className="account-directory directory-workbench" aria-label="Quản lý tài khoản">
     <div className="account-tab-toolbar">
     <div className="account-tabs" role="group" aria-label="Nhóm tài khoản">
       {accountTabs.map(({ role, label }) => (
@@ -405,7 +400,7 @@ export function AdminAccounts({ activities, creating = false }: { activities: Sy
     <Link className="button button-primary" href="/system?view=accounts&action=create">Tạo tài khoản</Link>
     </div>
     <div className="accounts-controls">
-    <form className="workspace-toolbar accounts-toolbar" onSubmit={(event) => event.preventDefault()} onChange={(event) => {
+    <form className="workspace-toolbar accounts-toolbar" role="search" onSubmit={(event) => event.preventDefault()} onChange={(event) => {
       const params = new URLSearchParams();
       for (const [field, value] of new FormData(event.currentTarget)) {
         if (typeof value !== 'string' || !value.trim()) continue;
@@ -443,10 +438,10 @@ export function AdminAccounts({ activities, creating = false }: { activities: Sy
           const canManageLock = ['staff', 'user', 'sinh_vien'].includes(account.vai_tro.ten_vai_tro);
           const canChangeStatus = ['active', 'locked'].includes(account.trang_thai);
           return <tr key={account.id_nguoi_dung}>
-            <td><button className="text-button" type="button" disabled={opening} aria-haspopup="dialog"
+            <td><span className="cell-key" aria-hidden="true">Mã số</span><button className="text-button" type="button" disabled={opening} aria-haspopup="dialog"
               onClick={() => void openAccount(account.id_nguoi_dung)}>{account.ten_dang_nhap}</button></td>
-            <td>{account.ho_ten}</td><td>{account.email}</td>
-            <td>{(filtersByUnit
+            <td>{account.ho_ten}</td><td><span className="cell-key" aria-hidden="true">Email</span>{account.email}</td>
+            <td><span className="cell-key" aria-hidden="true">{filtersByUnit ? 'Đơn vị' : 'Khoa'}</span>{(filtersByUnit
               ? account.phong_ban?.ten_phong_ban ?? (accountRole === 'staff' ? account.khoa?.ten_khoa : null)
               : account.khoa?.ten_khoa) ?? 'Chưa gán'}</td>
             <td><span className="status-label" data-status={account.trang_thai}>{statuses[account.trang_thai] ?? 'Chưa xác định'}</span></td>
@@ -471,7 +466,9 @@ export function AdminAccounts({ activities, creating = false }: { activities: Sy
     {loading && (!result || page > 1) && <p role="status">Đang tải danh sách tài khoản…</p>}
     {failed && <div className="surface workspace-empty"><p role="alert">Không thể tải danh sách tài khoản.</p><button type="button" className="button button-outline" onClick={() => loadPage(page)}>Thử lại</button></div>}
     </div>
+    </section>}
 
+    {category === 'accounts' && <>
     <AdminActionDialog dialog={lockDialog} title={unlocking ? 'Mở tài khoản' : 'Khóa tài khoản'} message={unlocking
       ? `Mở tài khoản ${lockTarget?.ho_ten ?? ''} (${lockTarget?.ten_dang_nhap ?? ''}) để khôi phục trạng thái trước khi khóa.`
       : `Khóa tài khoản ${lockTarget?.ho_ten ?? ''} (${lockTarget?.ten_dang_nhap ?? ''}) sẽ chặn đăng nhập và thu hồi quyền truy cập từ các phiên hiện tại.`
@@ -535,13 +532,16 @@ export function AdminAccounts({ activities, creating = false }: { activities: Sy
     </>}
 
     {category === 'faculties' && <AdminDepartments onChanged={loadFaculties} />}
-    {category === 'points' && (activities.length ? (
+    {category === 'points' && (activities.length ? <>
+      {pointSearch.control}
       <div className="surface workspace-table" role="region" aria-label="Điểm theo hoạt động" tabIndex={0}>
         <table>
+          <caption>Điểm theo hoạt động · {pointRows.length} kết quả</caption>
           <thead><tr><th scope="col">Hoạt động</th><th scope="col">Điểm hoạt động</th></tr></thead>
-          <tbody>{activities.map((activity) => <tr key={activity.id}><td>{activity.name}</td><td>{activity.points}</td></tr>)}</tbody>
+          <tbody>{!pointRows.length && <tr><td colSpan={2}>Không tìm thấy hoạt động phù hợp.</td></tr>}
+          {pointRows.map((activity) => <tr key={activity.id}><td><ActivityDisclosure activity={activity} /></td><td>{activity.points}</td></tr>)}</tbody>
         </table>
       </div>
-    ) : <p>Chưa có hoạt động để tra cứu điểm.</p>)}
+    </> : <p>Chưa có hoạt động để tra cứu điểm.</p>)}
   </>;
 }

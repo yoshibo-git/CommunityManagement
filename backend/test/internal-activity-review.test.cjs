@@ -613,14 +613,49 @@ test('Both department leaders can review, with one decision and no replacement w
   }
 });
 
-test('linked external drafts keep their publication path and obey the shared edit and finalize restrictions', async () => {
+test('external draft linked only to an organization cannot bypass approval', async () => {
   const external = await db.don_vi_ben_ngoai.create({ data: { ten_don_vi: 'Đơn vị kiểm thử bên ngoài' } });
   const activity = await db.hoat_dong.create({ data: {
     ten_hoat_dong: 'Hoạt động bên ngoài', id_nguoi_tao: staffId, id_don_vi: external.id_don_vi,
   } });
-  assert.equal((await editor(activity.id_hoat_dong)).external, true);
-  await publish(activity.id_hoat_dong, { ...details(3), name: activity.ten_hoat_dong });
+  assert.equal((await editor(activity.id_hoat_dong)).canPublish, false);
+  await publish(activity.id_hoat_dong, { ...details(3), name: activity.ten_hoat_dong }, 409);
   await response('PATCH', `activities/${activity.id_hoat_dong}/published-details`, 'staff', { name: 'Sửa sau công bố' }, 404);
   await response('POST', `activities/${activity.id_hoat_dong}/finalize`, 'staff', {}, 403);
   assert.equal(await db.yeu_cau_duyet_hoat_dong.count({ where: { id_hoat_dong: activity.id_hoat_dong } }), 0);
+});
+
+test('external intake and concurrent submission create one activity; resubmission keeps the rejected snapshot', async () => {
+  const submissionId = randomUUID();
+  const form = new FormData();
+  form.set('submissionId', submissionId);
+  form.set('organizationName', 'Đơn vị ngoài trường kiểm thử');
+  form.set('activityName', 'Hoạt động bên ngoài kiểm thử');
+  form.set('confirmation', 'on');
+  form.set('plan', new Blob(['%PDF-1.4\nplan'], { type: 'application/pdf' }), 'ke-hoach.pdf');
+  assert.deepEqual(await response('POST', 'proposals/public', null, form), { received: true });
+  const proposal = await db.de_xuat_hoat_dong.findUniqueOrThrow({ where: { ma_gui: submissionId }, include: { hoat_dong: true } });
+  assert.equal(proposal.hoat_dong, null);
+  await response('GET', `proposals/${proposal.id_de_xuat}`, 'staff');
+  assert.equal(await db.hoat_dong.count({ where: { id_de_xuat: proposal.id_de_xuat } }), 0);
+  const payload = submitted('toan_truong', details(18));
+  const results = await Promise.all([1, 2].map(() => call('POST', activities, 'staff', {
+    ...payload, proposalId: proposal.id_de_xuat, submissionId: randomUUID(),
+  })));
+  assert.deepEqual(results.map((result) => result.status).sort(), [201, 409]);
+  const created = await results.find((result) => result.status === 201).json();
+  assert.equal(created.status, 'pending_approve');
+  await decide(created.reviewId, 'officer', 'rejected', 'Bổ sung thông tin');
+  const rejected = await db.yeu_cau_duyet_hoat_dong.findUniqueOrThrow({ where: { id_yeu_cau_duyet: created.reviewId } });
+  const draft = await editor(created.id);
+  const resubmitted = await response('PATCH', `activities/${created.id}`, 'staff', {
+    name: draft.name, description: 'Hồ sơ đã bổ sung', revision: draft.revision, submitReview: true, submissionId: randomUUID(),
+  });
+  assert.equal(resubmitted.id, created.id);
+  assert.equal(await db.hoat_dong.count({ where: { id_de_xuat: proposal.id_de_xuat } }), 1);
+  const latest = await db.yeu_cau_duyet_hoat_dong.findUniqueOrThrow({ where: { id_yeu_cau_duyet: resubmitted.reviewId } });
+  assert.equal(latest.lan_gui, rejected.lan_gui + 1);
+  assert.deepEqual(await db.yeu_cau_duyet_hoat_dong.findUniqueOrThrow({ where: { id_yeu_cau_duyet: created.reviewId } }), rejected);
+  await decide(resubmitted.reviewId, 'officer', 'approved');
+  assert.equal((await editor(created.id)).status, 'draft');
 });

@@ -156,10 +156,10 @@ test('staff submits a plan and the reviewer opens its exact attempt from the not
   await expect(page.getByRole('group', { name: 'Check-out', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Lưu', exact: true })).toHaveCount(1);
   await expect(page.getByRole('button', { name: 'Lưu', exact: true })).toBeEnabled();
-  const staffCard = page.locator('.activity-card').filter({ has: page.getByRole('heading', { name, exact: true }) });
+  const staffCard = page.locator('main article').filter({ has: page.getByRole('heading', { name, exact: true }) });
   await page.goto('/system?view=activities');
   await expect(staffCard.getByRole('button', { name: 'Công bố', exact: true })).toBeDisabled();
-  await staffCard.getByRole('link', { name: /^Xem chi tiết/ }).click();
+  await staffCard.getByRole('link', { name, exact: true }).click();
   const reviewUrl = `/system?review=${reviewId}`;
   const officer = await browser.newContext({ baseURL: new URL(page.url()).origin });
   try {
@@ -211,7 +211,8 @@ test('staff submits a plan and the reviewer opens its exact attempt from the not
     const rejectedStatus = reviewerPage.getByText('Lần 1 · Từ chối');
     await expect(rejectedStatus).toHaveCSS('text-decoration-line', 'underline');
     await expect(rejectedStatus).toHaveCSS('color', 'rgb(195, 63, 67)');
-    await reviewerPage.getByRole('link', { name: 'Quay lại danh sách hoạt động' }).click();
+    const reviewerNavigation = reviewerPage.getByRole('navigation', { name: 'Điều hướng workspace' });
+    await reviewerNavigation.getByRole('link', { name: 'Lịch sử xét duyệt', exact: true }).click();
     await expect(reviewerPage.getByRole('heading', { level: 1 })).toHaveText('Hoạt động');
     const reviewTabs = reviewerPage.getByRole('navigation', { name: 'Các mục hoạt động' });
     await expect(reviewTabs.getByRole('link')).toHaveText(['Duyệt công bố', 'Duyệt hoàn thành', 'Lịch sử xét duyệt']);
@@ -236,7 +237,7 @@ test('staff submits a plan and the reviewer opens its exact attempt from the not
     await expect(historyEntry.locator('time')).toHaveAttribute('datetime', /^\d{4}-/);
     await historyEntry.click();
     await expect(reviewerPage.getByRole('link', { name: 'Tải xuống kế hoạch hoạt động' })).toBeVisible();
-    await reviewerPage.getByRole('link', { name: 'Quay lại danh sách hoạt động' }).click();
+    await reviewerNavigation.getByRole('link', { name: 'Lịch sử xét duyệt', exact: true }).click();
     await reviewTabs.getByRole('link', { name: 'Duyệt công bố' }).click();
     await expect(reviewerPage.getByRole('link', { name: new RegExp(name) })).toHaveCount(0);
     await reviewTabs.getByRole('link', { name: 'Duyệt hoàn thành' }).click();
@@ -252,7 +253,7 @@ test('staff submits a plan and the reviewer opens its exact attempt from the not
     await page.keyboard.press('Escape');
     await page.goto('/system?view=activities');
     await expect(staffCard.getByRole('button', { name: 'Công bố', exact: true })).toBeDisabled();
-    await staffCard.getByRole('link', { name: /^Xem chi tiết/ }).click();
+    await staffCard.getByRole('link', { name, exact: true }).click();
     await page.getByRole('link', { name: 'Chỉnh sửa', exact: true }).click();
     await expect(page.getByLabel('Tên tệp kế hoạch')).toHaveValue('ke-hoach.pdf');
     await expect(page.getByRole('button', { name: 'Công bố', exact: true })).toHaveCount(0);
@@ -291,7 +292,7 @@ test('staff submits a plan and the reviewer opens its exact attempt from the not
     await reviewerPage.reload();
     await expect(approved.locator('time')).toHaveAttribute('datetime', timestamp!);
     const latestReviewUrl = reviewerPage.url();
-    await reviewerPage.getByRole('link', { name: 'Quay lại danh sách hoạt động' }).click();
+    await reviewerNavigation.getByRole('link', { name: 'Lịch sử xét duyệt', exact: true }).click();
     await expect(historyEntry).toHaveCount(1);
     await expect(historyEntry).toContainText('Lần gửi 2');
     await historyEntry.click();
@@ -306,7 +307,7 @@ test('staff submits a plan and the reviewer opens its exact attempt from the not
     await expect(staffCard).toHaveCount(0);
     await staffFilter.selectOption('approved');
     await expect(staffCard.getByRole('button', { name: 'Công bố', exact: true })).toBeEnabled();
-    await staffCard.getByRole('link', { name: /^Xem chi tiết/ }).click();
+    await staffCard.getByRole('link', { name, exact: true }).click();
     await expect(page).toHaveURL(staffDetail);
     await expect(page.getByRole('link', { name: 'Chỉnh sửa', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Gỡ', exact: true })).toBeDisabled();
@@ -322,7 +323,7 @@ test('staff submits a plan and the reviewer opens its exact attempt from the not
     await page.getByRole('button', { name: 'Công bố', exact: true }).click();
     const publish = page.getByRole('dialog', { name: 'Công bố hoạt động?' });
     await publish.getByRole('button', { name: 'Xác nhận công bố' }).click();
-    await expect(publish.getByRole('list', { name: 'Thông báo thao tác' })).toContainText('Chọn đúng một Trưởng BTC');
+    await expect(publish.getByRole('list', { name: 'Thông báo thao tác' })).toContainText('Chọn đúng một Chủ toạ');
     const assignmentsSaved = await page.evaluate(async ({ activityId, actorId }) => {
       const endpoint = `/api/backend/activities/${activityId}`;
       const { name, revision } = await (await fetch(`${endpoint}/editor`)).json();

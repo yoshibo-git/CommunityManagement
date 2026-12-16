@@ -1,21 +1,22 @@
+import { PageHeader } from './workspace-layout';
 import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
 import { backendUrl } from '@/lib/backend';
 import {
   canAccessDepartmentReviewHistory, isReviewOfficer, officerReviewsUrl, titleWithDates,
-  officerWorkspaceUrl, type SystemActivity, type WorkspaceData,
+  type SystemActivity, type WorkspaceData,
 } from '@/lib/workspace';
 import { ActivityReviews } from './activity-reviews';
 import { ActivityAssignments } from './activity-assignments';
-import { BackLink } from './back-link';
-import { ActivityMedia } from './activity-media';
+import { PublicActivityDetail } from './public-activity-detail';
+import { ActivitySummary } from './activity-summary';
 import { ActivityStatusLabel } from './activity-status-label';
-import { OfficerActivityCards } from './officer-activity-cards';
+import { OfficerActivityList } from './officer-activity-cards';
 import { OfficerTaskCards, type AssignedActivity } from './officer-task-cards';
-import { activitiesUrl, displayDate, remainingSeats, type ListedActivity } from '@/lib/officer-activities';
+import { displayDate, remainingSeats, type ListedActivity } from '@/lib/officer-activities';
 
-export async function PersonalAssignments({ headers, taskActivity, linkToActivity }: {
-  headers: HeadersInit; taskActivity?: string; linkToActivity?: boolean;
+export async function PersonalAssignments({ headers, taskActivity, linkToActivity, student }: {
+  headers: HeadersInit; taskActivity?: string; linkToActivity?: boolean; student?: boolean;
 }) {
   const response = await fetch(backendUrl('system/my-assignments'), {
     headers, cache: 'no-store', signal: AbortSignal.timeout(10000),
@@ -23,11 +24,10 @@ export async function PersonalAssignments({ headers, taskActivity, linkToActivit
   if (response?.status === 401) redirect('/login');
   if (!response?.ok) return <div className="surface workspace-empty"><p role="alert">Không thể tải dữ liệu phân công. Vui lòng thử lại.</p></div>;
   const activities = await response.json() as AssignedActivity[];
-  return <OfficerTaskCards key={taskActivity} linkToActivity={linkToActivity}
+  return <OfficerTaskCards key={taskActivity} linkToActivity={linkToActivity} student={student}
     activities={taskActivity ? activities.filter(({ id }) => String(id) === taskActivity) : activities} />;
 }
 
-const tasksUrl = `${officerWorkspaceUrl}&section=tasks`;
 const reviewTabs = { publication: 'Duyệt công bố', completion: 'Duyệt hoàn thành', history: 'Lịch sử xét duyệt' };
 
 async function ActivityList({ query, headers }: {
@@ -45,34 +45,23 @@ async function ActivityList({ query, headers }: {
   if (!response?.ok) return <div className="surface workspace-empty"><p role="alert">Không thể tải danh sách hoạt động.</p></div>;
   const { items } = await response.json() as { items: (ListedActivity & Pick<SystemActivity, 'assignments'>)[] };
   const selected = items.find(({ id }) => String(id) === query.activity);
-  if (query.activity !== undefined && !selected) notFound();
+  if (query.activity !== undefined && !selected) {
+    if (query.from === 'home') return <PublicActivityDetail id={Number(query.activity)} />;
+    notFound();
+  }
   const search = typeof query.search === 'string' ? query.search.trim() : '';
   const statuses = [...new Set(items.map(({ status }) => status))];
   const status = typeof query.status === 'string' && statuses.includes(query.status) ? query.status : '';
   if (selected) return <>
-    <div className="workspace-heading activity-detail-heading"><h2>Chi tiết hoạt động</h2></div>
     <div className="activity-detail-grid">
-      <section className="surface activity-detail activity-general">
-        <div className="activity-detail-section-heading"><h2>Thông tin chung</h2></div>
-        <div className="activity-card-top"><h3 className="activity-detail-name">
-          {query.from === 'tasks' ? titleWithDates(selected.name, selected.startAt, selected.endAt) : selected.name}
-        </h3>
-          <ActivityStatusLabel status={selected.status} /></div>
-        <ActivityMedia src={selected.imageUrl} preview />
-        {selected.description && <p>{selected.description}</p>}
-        <dl className="activity-facts">
-          <div><dt>Bắt đầu</dt><dd>{displayDate(selected.startAt)}</dd></div>
-          <div><dt>Kết thúc</dt><dd>{displayDate(selected.endAt)}</dd></div>
-          <div className="activity-location"><dt>Địa điểm</dt><dd>{selected.location || 'Chưa có thông tin'}</dd></div>
-          {selected.locationNote && <div className="activity-location-note"><dt>Ghi chú</dt><dd>{selected.locationNote}</dd></div>}
-          <div className="activity-points"><dt>Điểm hoạt động</dt><dd>{selected.points}</dd></div>
-          <div className="activity-capacity-fact"><dt>Số chỗ còn lại</dt><dd>{remainingSeats(selected)}</dd></div>
-        </dl>
-      </section>
+      <ActivitySummary activity={selected}
+        title={query.from === 'tasks' ? titleWithDates(selected.name, selected.startAt, selected.endAt) : selected.name}
+        status={<ActivityStatusLabel status={selected.status} />}
+        start={displayDate(selected.startAt)} end={displayDate(selected.endAt)} seats={remainingSeats(selected)} />
       <ActivityAssignments activity={selected} canCompleteOwn={!['draft', 'cancelled', 'issues'].includes(selected.status)} />
     </div>
   </>;
-  return <OfficerActivityCards items={items} initialSearch={search} initialStatus={status} />;
+  return <OfficerActivityList items={items} initialSearch={search} initialStatus={status} />;
 }
 
 export function OfficerWorkspace({ user, query, headers }: {
@@ -93,24 +82,13 @@ export function OfficerWorkspace({ user, query, headers }: {
   const taskActivity = typeof query.taskActivity === 'string' ? query.taskActivity : undefined;
   const showReviewDetail = reviewId !== null && canOpenReview;
   const workspaceNavigation = <>
-    <div className="workspace-heading"><h1>Hoạt động</h1></div>
-    <nav className="workspace-tabs" aria-label="Các mục hoạt động của cán bộ">
-      <Link className="button button-outline" prefetch={false} href={activitiesUrl} aria-current={!reviews && !tasks ? 'page' : undefined}>Danh sách hoạt động</Link>
-      <Link className="button button-outline" prefetch={false} href={`${tasksUrl}&tab=mine`} aria-current={tasks ? 'page' : undefined}>Nhiệm vụ</Link>
-      <Link className="button button-outline" prefetch={false} href={`${officerReviewsUrl}&tab=publication`} aria-current={reviews ? 'page' : undefined}>Xét duyệt</Link>
-    </nav>
-    {reviews && <nav className="workspace-tabs officer-subtabs" aria-label="Các mục xét duyệt">
-      {Object.entries(reviewTabs).map(([tab, label]) => <Link key={tab} className="button button-outline" prefetch={false}
+    {!showReviewDetail && <PageHeader cover={tasks}><h1>{tasks ? 'Nhiệm vụ hoạt động' : reviews ? 'Xét duyệt hoạt động' : query.activity !== undefined ? 'Chi tiết hoạt động' : 'Danh sách hoạt động'}</h1></PageHeader>}
+    {reviews && canReadHistory && <nav className="workspace-tabs officer-subtabs" aria-label="Các mục xét duyệt">
+      {Object.entries(reviewTabs).filter(([tab]) => canReview || tab === 'history').map(([tab, label]) => <Link key={tab} className="button button-outline" prefetch={false}
         href={`${officerReviewsUrl}&tab=${tab}`} aria-current={tab === reviewTab ? 'page' : undefined}>{label}</Link>)}
     </nav>}
   </>;
   return <div className="container system-workspace">
-    {!reviews && !tasks && query.activity !== undefined && (query.from === 'tasks' ? <BackLink href={tasksUrl}>Quay lại danh sách nhiệm vụ</BackLink>
-      : <BackLink href={`${activitiesUrl}&${new URLSearchParams({
-      search: typeof query.search === 'string' ? query.search : '',
-      status: typeof query.status === 'string' ? query.status : '',
-    })}`}>Quay lại danh sách hoạt động</BackLink>)}
-    {tasks && taskActivity && <BackLink href={tasksUrl}>Xem tất cả nhiệm vụ</BackLink>}
     {!showReviewDetail && workspaceNavigation}
     {!reviews ? tasks ? <PersonalAssignments headers={headers} taskActivity={taskActivity} linkToActivity /> : <ActivityList query={query} headers={headers} />
       : reviewId === null && !hasLeadershipPosition ? <div className="surface workspace-empty">

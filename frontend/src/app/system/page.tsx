@@ -1,12 +1,17 @@
+import { ActivityReviews } from '@/components/activity-reviews';
+import { StaffProposals } from '@/components/staff-proposals';
 import { isOfficerRole, isReviewOfficer, isStudentRole, officerWorkspaceUrl } from '@/lib/workspace';
 import { notFound, redirect } from 'next/navigation';
 import { UserWorkspace } from '@/components/user-workspace';
-import { BackLink } from '@/components/back-link';
+import { EvidenceRecords } from '@/components/external-evidence';
+import { PageHeader } from '@/components/workspace-layout';
 import { backendUrl, sessionHeaders } from '@/lib/backend';
 import { canRegisterForActivity, canRegisterLate, isStaffAttendanceActivity, userActivityGroup, workspaceViews, type WorkspaceData, type WorkspaceView } from '@/lib/workspace';
 import { ActivityEditor } from '@/components/activity-editor';
 import { OfficerWorkspace, PersonalAssignments } from '@/components/officer-workspace';
 import { AdminAccounts } from '@/components/admin-accounts';
+import { PublicActivityDetail } from '@/components/public-activity-detail';
+import { WorkspaceOverview } from '@/components/workspace-overview';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Hệ thống', robots: { index: false, follow: false }, referrer: 'no-referrer' as const };
@@ -26,10 +31,12 @@ export default async function SystemPage({ searchParams }: { searchParams: Promi
     if (isOfficerRole(user.role)) return <OfficerWorkspace user={user} query={query} headers={headers} />;
     if (query.view === 'tasks' && typeof query.taskActivity === 'string' && (user.role === 'staff' || isStudentRole(user.role))) {
       return <div className="container system-workspace">
-        <BackLink href="/system?view=tasks">Xem tất cả nhiệm vụ</BackLink>
-        <div className="workspace-heading"><h1>Nhiệm vụ của tôi</h1></div>
-        <PersonalAssignments headers={headers} taskActivity={query.taskActivity} />
+        <PageHeader cover><h1>Nhiệm vụ hoạt động</h1></PageHeader>
+        <PersonalAssignments headers={headers} taskActivity={query.taskActivity} student={isStudentRole(user.role) && user.type === 'student'} />
       </div>;
+    }
+    if (user.role === 'staff' && typeof query.review === 'string' && /^[1-9]\d*$/.test(query.review) && Number(query.review) <= 4294967295) {
+      return <ActivityReviews tab="publication" officer={false} reviewId={Number(query.review)} activities={null} />;
     }
     if (user.role === 'staff' && query.view !== 'officer') redirect('/system?view=activities');
     notFound();
@@ -42,15 +49,31 @@ export default async function SystemPage({ searchParams }: { searchParams: Promi
   if (response.status === 401) redirect('/login');
   if (!response.ok) return <div className="container not-found"><h1>Không thể tải dữ liệu</h1><p role="alert">Dịch vụ tạm thời không khả dụng.</p></div>;
   const data = await response.json() as WorkspaceData;
+  const fromHome = query.view === 'activities' && query.from === 'home' && query.qr === undefined &&
+    query.editor === undefined && typeof query.activity === 'string' && /^[1-9]\d*$/.test(query.activity) &&
+    Number(query.activity) <= 4294967295;
+  if (fromHome && (data.user.role === 'admin' || !data.activities.some(item => item.id === Number(query.activity)))) {
+    return <PublicActivityDetail id={Number(query.activity)} />;
+  }
+  if (query.view === 'overview' && query.editor === undefined && query.activity === undefined && query.qr === undefined) {
+    return <WorkspaceOverview data={data} headers={headers} />;
+  }
   if (isOfficerRole(data.user.role) && query.view === 'tasks') redirect(`${officerWorkspaceUrl}&section=tasks&tab=mine`);
   if (isOfficerRole(data.user.role) && query.view === undefined) redirect(officerWorkspaceUrl);
   if (isReviewOfficer(data.user) && query.view !== 'profile') redirect(officerWorkspaceUrl);
+  if (query.view === 'proposals') {
+    if (data.user.role !== 'staff') notFound();
+    const before = typeof query.before === 'string' && /^[1-9]\d*$/.test(query.before) && Number(query.before) <= 4294967295 ? query.before : undefined;
+    return <StaffProposals headers={headers} before={before} />;
+  }
   if (query.editor !== undefined) {
     if (data.user.role !== 'staff' || typeof query.editor !== 'string' || (query.editor !== 'new' && !/^[1-9]\d*$/.test(query.editor))) notFound();
     const id = query.editor === 'new' ? null : Number(query.editor);
     if (id !== null && (!Number.isSafeInteger(id) || id > 4294967295)) notFound();
     if (id !== null && query.action === 'publish') redirect(`/system?view=activities&activity=${id}`);
-    return <ActivityEditor key={`${data.user.id}:${query.editor}`} actorId={data.user.id} id={id}
+    const proposalId = typeof query.proposal === 'string' && /^[1-9]\d*$/.test(query.proposal) ? Number(query.proposal) : undefined;
+    if (query.proposal !== undefined && (id !== null || !proposalId || proposalId > 4294967295)) notFound();
+    return <ActivityEditor proposalId={proposalId} key={`${data.user.id}:${query.editor}:${proposalId ?? ""}`} actorId={data.user.id} id={id}
       openConfiguration={query.tab === 'configuration'} savedActivity={data.activities.find((activity) => activity.id === id && activity.ownerId === data.user.id)}
       serverTime={data.serverTime} />;
   }
@@ -58,6 +81,16 @@ export default async function SystemPage({ searchParams }: { searchParams: Promi
   const view = query.view ?? (data.user.role === 'admin' ? 'accounts' : functionalUser ? 'profile' : 'activities');
   const allowed = data.user.role === 'admin' ? ['accounts'] : data.user.role === 'staff' ? ['activities', 'attendance', 'published', 'evidenceReview', 'tasks', 'profile'] : ['activities', 'registrations', 'attendance', 'statistics', 'evidence', 'tasks', 'profile'];
   if (typeof view !== 'string' || !Object.hasOwn(workspaceViews, view) || !allowed.includes(view)) notFound();
+  if (view === 'evidenceReview' && data.user.role === 'staff') {
+    const response = await fetch(backendUrl('evidence'), { headers, cache: 'no-store', signal: AbortSignal.timeout(10000) }).catch(() => null);
+    if (response?.status === 401) redirect('/login');
+    if (!response?.ok) return <p className="surface workspace-empty" role="alert">Không thể tải danh sách minh chứng. Vui lòng thử lại.</p>;
+    const items = await response.json() as WorkspaceData['evidence'];
+    return <div className="container system-workspace">
+      <PageHeader cover><h1>{workspaceViews.evidenceReview}</h1></PageHeader>
+      <EvidenceRecords items={items} manager />
+    </div>;
+  }
   if (view === 'accounts' && query.action === 'create') return <AdminAccounts activities={[]} creating />;
   const activityId = query.activity === undefined ? null : Number(query.activity);
   let attendanceProof: { proof: string; sessionId: number } | undefined;
@@ -85,10 +118,15 @@ export default async function SystemPage({ searchParams }: { searchParams: Promi
       const lateRegistration = canRegisterLate(activity, now, data.lateRegistrationTesting);
       if ((view === 'activities' && !attendanceProof && !activity.registrationStatus &&
         (data.user.type !== 'student' || (!activity.reviewedInternal && !canRegisterForActivity(activity, now, lateRegistration)))) ||
-        (view === 'attendance' && userActivityGroup(activity, now) !== 'attendance')) notFound();
+        (view === 'attendance' && userActivityGroup(activity, now) !== 'attendance')) {
+        if (fromHome) return <PublicActivityDetail id={activityId} />;
+        notFound();
+      }
     }
   }
   const showUpcoming = data.user.role === 'staff' && view === 'activities' && query.group === 'upcoming';
-  return <UserWorkspace key={`${view}:${activityId}:${showUpcoming}`} data={data} view={view as WorkspaceView}
-    activityId={activityId} showUpcoming={showUpcoming} attendanceProof={attendanceProof} />;
+  const registeredOnly = isStudentRole(data.user.role) && view === 'activities' && query.group === 'registered';
+  const accountCategory = query.category === 'faculties' ? 'Khoa và phòng ban' : query.category === 'points' ? 'Điểm hoạt động' : 'Tài khoản';
+  return <UserWorkspace key={`${view}:${activityId}:${showUpcoming}:${registeredOnly}`} data={data} view={view as WorkspaceView}
+    activityId={activityId} showUpcoming={showUpcoming} registeredOnly={registeredOnly} accountCategory={accountCategory} attendanceProof={attendanceProof} />;
 }

@@ -93,14 +93,16 @@ export function readActivityPlanFields(sheets: ReturnType<typeof readActivitySpr
   }
   const entries = tasks.rows.slice(4);
   if (tasks.rowCount > 104) throw invalid('Tệp kế hoạch chỉ được có tối đa 100 dòng nhiệm vụ.');
-  if (key(entries[0]?.[0] ?? '') !== 'trưởng btc') throw invalid('Dòng nhiệm vụ đầu tiên bắt buộc là Trưởng BTC.');
+  const leaderNames = ['trưởng btc', 'chủ toạ', 'chủ tọa'];
+  if (!leaderNames.includes(key(entries[0]?.[0] ?? ''))) throw invalid('Dòng nhiệm vụ đầu tiên bắt buộc là Chủ toạ.');
   const assignments = entries.flatMap(([role, name, username, description], index) => {
     if (![role, name, username, description].some(Boolean)) return [];
-    if (key(role || '') !== (index === 0 ? 'trưởng btc' : 'thành viên') || !name || name.length > 255 ||
+    const roleName = key(role || '');
+    if ((index > 0 && !['thành viên', 'hậu cần'].includes(roleName)) || !name || name.length > 255 ||
       !username || username.length > 100 || (description?.length ?? 0) > 2000) {
       throw invalid(`Kiểm tra loại, tên nhiệm vụ và mã đăng nhập ở dòng ${index + 5}.`);
     }
-    return [{ name, username, description: description ?? '', type: index === 0 ? 'leader' as const : 'member' as const }];
+    return [{ name, username, description: description ?? '', type: index === 0 ? 'leader' as const : roleName === 'hậu cần' ? 'logistics' as const : 'member' as const }];
   });
   if (assignments.length > 100) throw invalid('Tệp kế hoạch chỉ được có tối đa 100 nhiệm vụ.');
   return { name: field('Tên hoạt động', 255, true), description: field('Mô tả', 10000) || null,

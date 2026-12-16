@@ -3,7 +3,7 @@
 import { useRef } from 'react';
 import { useToast } from './toast';
 import { Icon } from './icon';
-import { accountImportMaxAccounts, accountImportMaxMiB, accountImportMaxPdfPages } from '@/lib/account-import-limits';
+import { accountImportMaxMiB } from '@/lib/account-import-limits';
 
 export type ImportRow = { line: number; username: string; name: string; email: string; faculty: string; facultyName: string | null; department?: string; departmentName?: string | null; role: string; position?: 'head' | 'deputy'; errors: string[] };
 const roles: Record<string, string> = { sinh_vien: 'Sinh viên', staff: 'Quản lý', can_bo_chuc_nang: 'Cán bộ chức năng', can_bo_khoa: 'Cán bộ khoa' };

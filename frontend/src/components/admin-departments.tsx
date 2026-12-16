@@ -1,5 +1,7 @@
 'use client';
 
+import { useRecordSearch } from './record-search';
+
 import { DialogCloseButton } from './dialog-close-button';
 
 import { useEffect, useRef, useState } from 'react';
@@ -105,9 +107,11 @@ export function AdminDepartments({ onChanged }: { onChanged: () => Promise<void>
   }
 
 
-  const visibleRows = rows?.filter((row) => row.kind === kind);
+  const search = useRecordSearch('Tìm mã, tên đơn vị hoặc cán bộ');
+  const visibleRows = rows?.filter(row => row.kind === kind && search.matches(row.code, row.name, ...row.heads, ...row.deputies));
 
   return <>
+    <section className="account-directory" aria-label="Quản lý đơn vị">
     <div className="department-toolbar">
       <div className="department-tabs" role="group" aria-label="Loại đơn vị">
         {unitKinds.map((type) => <button key={type} type="button" className="button button-outline" aria-pressed={kind === type}
@@ -118,8 +122,10 @@ export function AdminDepartments({ onChanged }: { onChanged: () => Promise<void>
         dialog.current?.showModal();
       }}>Tạo đơn vị</button>
     </div>
-    <div className="surface workspace-table department-table" role="region" aria-label="Danh sách phòng ban" aria-busy={!rows && !failed} tabIndex={0}>
+    {search.control}
+    <div className="workspace-table department-table" role="region" aria-label="Danh sách phòng ban" aria-busy={!rows && !failed} tabIndex={0}>
       <table>
+        <caption>{unitLabels[kind]}{visibleRows && ` (${visibleRows.length})`}</caption>
         <thead><tr><th scope="col">Mã đơn vị</th><th scope="col">Tên đơn vị</th><th scope="col">Trưởng đơn vị</th><th scope="col">Phó đơn vị</th><th scope="col">Thao tác</th></tr></thead>
         <tbody>
           {visibleRows?.map((row) => <tr key={`${row.kind}:${row.code}`}>
@@ -140,10 +146,11 @@ export function AdminDepartments({ onChanged }: { onChanged: () => Promise<void>
             setFailed(false);
             setAttempt((current) => current + 1);
           }}>Thử lại</button></td></tr>}
-          {visibleRows?.length === 0 && <tr><td colSpan={5}>Chưa có đơn vị.</td></tr>}
+          {visibleRows?.length === 0 && <tr><td colSpan={5}>{search.term ? 'Không tìm thấy đơn vị phù hợp.' : 'Chưa có đơn vị.'}</td></tr>}
         </tbody>
       </table>
     </div>
+    </section>
     <AdminActionDialog dialog={deleteDialog} title="Xóa đơn vị" message={
       `Xóa đơn vị ${deleteTarget?.name ?? ''} (${deleteTarget?.code ?? ''}) khỏi danh mục. Chỉ có thể xóa đơn vị chưa có dữ liệu liên kết.`
     } onConfirm={removeDepartment} />

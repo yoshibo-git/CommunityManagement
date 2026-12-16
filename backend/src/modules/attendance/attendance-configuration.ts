@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException } from '@nestjs/common';
 import { IsISO8601, IsIn, IsInt, Matches, Max, Min } from 'class-validator';
 
-export const checkoutGraceMs = 2 * 60 * 60 * 1000;
+export const checkoutGraceMs = 60 * 60 * 1000;
 export const maxAttendanceRadius = 1000;
 
 export class SessionConfigurationDto {
@@ -15,6 +15,9 @@ export function validateSessionWindow(type: SessionConfigurationDto['type'], sta
   const twoHours = 2 * 60 * 60 * 1000;
   const minStart = activityStart.getTime() - (type === 'check_in' ? twoHours : 0);
   const maxEnd = activityEnd.getTime() + (type === 'check_out' ? checkoutGraceMs : 0);
+  if (type === 'check_out' && end.getTime() > maxEnd) {
+    throw new BadRequestException({ code: 'VALIDATION_ERROR', message: 'Phiên Check-out phải kết thúc chậm nhất 1 giờ sau khi hoạt động kết thúc.' });
+  }
   if (!(end.getTime() - start.getTime() >= 5 * 60 * 1000 && start.getTime() >= minStart && end.getTime() <= maxEnd)) {
     throw new BadRequestException({ code: 'VALIDATION_ERROR', message: 'Phiên phải dài ít nhất 5 phút và đúng khung giờ của hoạt động.' });
   }

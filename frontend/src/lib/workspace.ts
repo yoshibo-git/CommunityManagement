@@ -12,8 +12,8 @@ export type SystemActivity = {
   registrationStatus: string | null; awardedPoints: number;
   attendanceLocation?: { latitude: number; longitude: number };
   sessions: { id: number; type: string; status: string; startAt: string; endAt: string; radius?: number | null; revision?: string; attended?: boolean }[];
-  tasks: { id: number; name: string; status: string; startAt: string | null; endAt: string | null; description?: string | null; type?: string | null }[];
-  assignments?: { id: number; name: string; type: string | null; assignee: string; status?: string; mine?: boolean;
+  tasks: { id: number; deadlineAt?: string | null; name: string; status: string; startAt: string | null; endAt: string | null; description?: string | null; type?: string | null }[];
+  assignments?: { id: number; deadlineAt?: string | null; name: string; type: string | null; assignee: string; assigneeCode?: string; status?: string; mine?: boolean;
     description?: string | null; startAt?: string | null; endAt?: string | null }[];
 };
 
@@ -24,11 +24,22 @@ export type WorkspaceData = {
   accounts: { id_nguoi_dung: number; ten_dang_nhap: string; ho_ten: string; email: string; trang_thai: string; vai_tro: { ten_vai_tro: string } }[];
   activities: SystemActivity[];
   notifications: { id: number; activityId: number | null; reviewId: number | null; type?: string | null; title: string; content: string; createdAt: string; read: boolean }[];
-  evidence: { id: number; name: string; organization: string | null; date: string | null; status: string; reason: string | null; points: number }[];
+  evidence: { id: number; name: string; sender?: string; description?: string | null; organization: string | null; date: string | null; status: string; reason: string | null; proposedPoints?: number | null; points: number }[];
 };
 
 const activityDay = new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Asia/Ho_Chi_Minh' });
+export function participationResults(data: WorkspaceData) {
+  const registrations = data.activities.filter(activity => activity.registrationStatus);
+  const earnedPoints = registrations.reduce((sum, activity) => sum + activity.awardedPoints, 0)
+    + data.evidence.reduce((sum, item) => sum + item.points, 0);
+  return { registrations, earnedPoints };
+}
+
 export const formatActivityDay = (value: string) => activityDay.format(new Date(value));
+export function assigneeLabel(row: { assignee: string; assigneeCode?: string }) {
+  return [row.assigneeCode, row.assignee].filter(Boolean).join(' - ');
+}
+
 export function titleWithDates(name: string, startAt?: string | null, endAt?: string | null) {
   if (!startAt) return name;
   const startDay = formatActivityDay(startAt);
@@ -52,11 +63,11 @@ export const workspaceViews = {
   activities: 'Hoạt động',
   registrations: 'Kết quả tham gia',
   published: 'Lịch sử hoạt động',
-  evidenceReview: 'Minh chứng',
+  evidenceReview: 'Duyệt minh chứng',
   attendance: 'Điểm danh',
   statistics: 'Thống kê của tôi',
-  evidence: 'Minh chứng',
-  tasks: 'Nhiệm vụ của tôi',
+  evidence: 'Minh chứng bên ngoài',
+  tasks: 'Nhiệm vụ hoạt động',
   profile: 'Hồ sơ cá nhân',
 } as const;
 

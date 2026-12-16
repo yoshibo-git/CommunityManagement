@@ -6,14 +6,24 @@ import { useToast } from './toast';
 import { useAuth } from './auth-context';
 import { DialogCloseButton } from './dialog-close-button';
 import { ActivityDocumentField, type ActivityDocument } from './activity-document-field';
+import styles from './workspace.module.css';
 import { displayDate } from '@/lib/officer-activities';
 
-export function TaskCompletion({ activityId, activityTitle, taskId, name, status, enabled = true, description, type, assignee, startAt, endAt }: {
+export const taskTypes: Record<string, string> = { leader: 'Chủ toạ', member: 'Thành viên', logistics: 'Hậu cần' };
+export function taskStatus(status?: string) {
+  if (status === 'overdue') return 'Quá hạn';
+  if (status === 'completed') return 'Hoàn thành';
+  if (status === 'pending_review') return 'Chờ xác nhận';
+  return 'Chưa hoàn thành';
+}
+
+export function TaskCompletion({ activityId, activityTitle, taskId, name, status, enabled = true, description, type, assignee, startAt, endAt, deadlineAt, card, proxy, review }: {
+  deadlineAt?: string | null; card?: boolean; proxy?: boolean; review?: boolean;
   activityId: number; activityTitle: string; taskId: number; name: string; status?: string; enabled?: boolean; description?: string | null;
   type?: string | null; assignee?: string; startAt?: string | null; endAt?: string | null;
 }) {
   const [saving, setSaving] = useState(false);
-  const [saved, setSaved] = useState(false);
+  const [saved, setSaved] = useState<string>();
   const [document, setDocument] = useState<ActivityDocument | null>(null);
   const [open, setOpen] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -22,9 +32,28 @@ export function TaskCompletion({ activityId, activityTitle, taskId, name, status
   const toast = useToast();
   const { user } = useAuth();
   const responsible = assignee ?? user?.name;
-  const completed = saved || status === 'completed';
-  const canConfirm = enabled && !!status && !completed;
-  const typeLabel = type === 'leader' ? 'Trưởng BTC' : type === 'member' ? 'Thành viên' : 'Được phân công';
+  const completed = status === 'completed' || saved === 'completed';
+  const pending = !completed && (status === 'pending_review' || saved === 'pending_review');
+  const submitted = completed || pending;
+  const displayStatus = completed ? 'completed' : pending ? 'pending_review' : status;
+  const canReview = review && pending && enabled;
+  const [expired, setExpired] = useState(false);
+  useEffect(() => {
+    if (!deadlineAt || submitted || proxy) return;
+    const deadline = Date.parse(deadlineAt);
+    if (!Number.isFinite(deadline)) return;
+    let timer: number;
+    function update() {
+      const remaining = deadline + 1 - Date.now();
+      setExpired(remaining <= 0);
+      if (remaining > 0) timer = window.setTimeout(update, Math.min(remaining, 2147483647));
+    }
+    update();
+    return () => clearTimeout(timer);
+  }, [submitted, deadlineAt, proxy]);
+  const overdue = !submitted && !proxy && expired;
+  const canConfirm = enabled && (user?.role !== 'staff' || proxy) && !!status && !submitted && !overdue;
+  const typeLabel = taskTypes[type ?? ''] ?? 'Được phân công';
   const file = document?.file;
 
   useEffect(() => {
@@ -33,36 +62,41 @@ export function TaskCompletion({ activityId, activityTitle, taskId, name, status
   }, [document]);
 
   useEffect(() => {
-    if (!open || !completed || document) return;
+    if (!open || !submitted || document) return;
     const controller = new AbortController();
     void fetch(`/api/backend/activities/${activityId}/tasks/${taskId}/evidence`, { signal: controller.signal, cache: 'no-store' })
       .then(async (response) => {
-        if (!response.ok) return;
+        if (!response.ok) throw new Error('Evidence unavailable');
         const blob = await response.blob();
         const name = response.headers.get('content-disposition')?.match(/filename="([^"]+)"/)?.[1];
         if (!name || controller.signal.aborted) return;
         setDocument({ file: new File([blob], name, { type: blob.type }), url: URL.createObjectURL(blob) });
-      }).catch(() => {});
+      }).catch(() => {
+        if (!controller.signal.aborted) toast('error', 'Không thể tải minh chứng.', dialog.current);
+      });
     return () => controller.abort();
-  }, [activityId, completed, document, open, taskId]);
+  }, [activityId, submitted, document, open, taskId, toast]);
 
   async function complete() {
-    if (!canConfirm || saving || !file) return;
+    if ((!canConfirm && !canReview) || saving || !file) return;
     setSaving(true);
     try {
       const form = new FormData();
-      form.set('evidence', file);
+      if (!canReview) form.set('evidence', file);
       const response = await fetch(`/api/backend/activities/${activityId}/tasks/${taskId}/complete`, {
-        method: 'POST', body: form,
+        method: 'POST', body: canReview ? JSON.stringify({ action: 'approve' }) : form,
+        headers: canReview ? { 'Content-Type': 'application/json' } : undefined,
       });
       if (!response.ok) {
         const { message } = await response.json().catch(() => ({})) as { message?: string };
         toast('error', message ?? 'Không thể cập nhật nhiệm vụ. Vui lòng thử lại.', dialog.current);
         return;
       }
-      setSaved(true);
+      const result = await response.json() as { status: string };
+      if (!['pending_review', 'completed'].includes(result.status)) throw new Error('Invalid task status');
+      setSaved(result.status);
       dialog.current?.close();
-      toast('success', 'Đã đánh dấu nhiệm vụ hoàn thành.');
+      toast('success', result.status === 'completed' ? 'Đã duyệt nhiệm vụ.' : 'Đã gửi minh chứng, chờ xác nhận.');
       router.refresh();
     } catch {
       toast('error', 'Không thể cập nhật nhiệm vụ. Vui lòng thử lại.', dialog.current);
@@ -72,27 +106,34 @@ export function TaskCompletion({ activityId, activityTitle, taskId, name, status
   }
 
   return <>
-    <button type="button" className="text-button task-detail-trigger" aria-label={`${typeLabel}: ${name}`}
-      aria-haspopup="dialog" onClick={() => { dialog.current?.showModal(); setOpen(true); }}>{typeLabel}</button>
-    <dialog ref={dialog} className="surface face-guide task-detail-dialog" aria-labelledby={title}
+    <button type="button" className={card ? 'button' : 'text-button task-detail-trigger'}
+      aria-label={card ? undefined : `${typeLabel}: ${name}`} aria-haspopup="dialog"
+      onClick={() => { dialog.current?.showModal(); setOpen(true); }}>
+      {!card ? typeLabel : canReview ? 'Duyệt nhiệm vụ' : submitted ? 'Xem minh chứng' : canConfirm ? 'Xác nhận hoàn thành' : 'Xem nhiệm vụ'}
+    </button>
+    <dialog ref={dialog} className={`surface task-detail-dialog ${styles.taskDialog}`} aria-labelledby={title}
       onClose={() => setOpen(false)} onCancel={(event) => { if (saving) event.preventDefault(); }}>
-      <h2 id={title}>{name}</h2>
-      <DialogCloseButton disabled={saving} onClose={() => dialog.current?.close()} />
+      <header>
+        <h2 id={title}>{canReview ? 'Duyệt nhiệm vụ' : card ? canConfirm ? 'Xác nhận nhiệm vụ' : 'Chi tiết nhiệm vụ' : name}</h2>
+        <DialogCloseButton disabled={saving} onClose={() => dialog.current?.close()} />
+      </header>
       <dl className="activity-facts">
         <div className="full-width"><dt>Hoạt động</dt><dd>{activityTitle}</dd></div>
+        {card && <div><dt>Nhiệm vụ</dt><dd>{name}</dd></div>}
         {type && <div><dt>Loại nhiệm vụ</dt><dd>{typeLabel}</dd></div>}
         {responsible && <div><dt>Người phụ trách</dt><dd>{responsible}</dd></div>}
-        <div><dt>Trạng thái</dt><dd>{completed ? 'Hoàn thành' : 'Chưa hoàn thành'}</dd></div>
+        <div><dt>Trạng thái</dt><dd><span className={card && !canConfirm && !canReview ? styles.taskStatusText : 'status-label'} data-status={overdue ? 'overdue' : displayStatus}>{taskStatus(overdue ? 'overdue' : displayStatus)}</span></dd></div>
+        {deadlineAt && <div><dt>Hạn hoàn thành</dt><dd>{displayDate(deadlineAt)}</dd></div>}
         {startAt && <div><dt>Bắt đầu</dt><dd>{displayDate(startAt)}</dd></div>}
         {endAt && <div><dt>Kết thúc</dt><dd>{displayDate(endAt)}</dd></div>}
         <div className="full-width"><dt>Mô tả nhiệm vụ</dt><dd>{description || 'Chưa có mô tả.'}</dd></div>
       </dl>
-      {(canConfirm || completed) && <form onSubmit={(event) => { event.preventDefault(); void complete(); }}>
+      {(canConfirm || submitted) && <form onSubmit={(event) => { event.preventDefault(); void complete(); }}>
         <ActivityDocumentField label="Minh chứng hoàn thành" documentLabel="minh chứng hoàn thành"
           evidence disabled={!canConfirm || saving} selected={document} removed={false}
           onSelect={setDocument} onRemove={() => setDocument(null)} />
-        <div className="face-guide-actions">
-          <button type="submit" className="button button-primary" disabled={!canConfirm || !file || saving}>{saving ? 'Đang lưu…' : 'Xác nhận'}</button>
+        <div className={styles.taskActions}>
+          <button type="submit" className="button button-primary" disabled={(!canConfirm && !canReview) || !file || saving}>{saving ? 'Đang lưu…' : canReview ? 'Duyệt hoàn thành' : 'Xác nhận'}</button>
         </div>
       </form>}
     </dialog>

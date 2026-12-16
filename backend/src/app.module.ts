@@ -14,10 +14,14 @@ import { RegistrationsController } from './modules/registrations/registrations.c
 import { RegistrationsService } from './modules/registrations/registrations.service';
 import { AttendanceController } from './modules/attendance/attendance.controller';
 import { AttendanceService } from './modules/attendance/attendance.service';
+import { ProposalsController } from './modules/proposals/proposals.controller';
+import { ProposalsService } from './modules/proposals/proposals.service';
+import { EvidenceController } from './modules/evidence/evidence.controller';
+import { EvidenceService } from './modules/evidence/evidence.service';
 
 @Module({
   imports: [],
-  controllers: [AppController, AuthController, SystemController, ActivitiesController, AccountsController, RegistrationsController, AttendanceController],
-  providers: [PrismaService, AuthService, SessionGuard, WorkspaceService, PublicContentService, ActivitiesService, AccountsService, RegistrationsService, AttendanceService],
+  controllers: [AppController, AuthController, SystemController, ActivitiesController, AccountsController, RegistrationsController, AttendanceController, ProposalsController, EvidenceController],
+  providers: [PrismaService, AuthService, SessionGuard, WorkspaceService, PublicContentService, ActivitiesService, AccountsService, RegistrationsService, AttendanceService, ProposalsService, EvidenceService],
 })
 export class AppModule {}

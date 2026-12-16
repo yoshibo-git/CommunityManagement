@@ -30,7 +30,10 @@ export function PersonalProfile({ user }: { user: WorkspaceData['user'] }) {
   const [error, setError] = useState('');
 
   return <section className="surface profile-card">
-    <div className="profile-header"><h2>Thông tin cá nhân</h2></div>
+    <header className="profile-identity">
+      <div className="profile-monogram" aria-hidden="true">{user.name.trim().split(/\s+/).at(-1)?.[0]?.toLocaleUpperCase('vi-VN')}</div>
+      <div><h2>{user.name}</h2><p>{profileUserType(user)}</p></div>
+    </header>
     <form onSubmit={async (event) => {
       event.preventDefault();
       if (!editing || pending) return;
@@ -57,8 +60,8 @@ export function PersonalProfile({ user }: { user: WorkspaceData['user'] }) {
         setPending(false);
       }
     }}>
-      <dl className="activity-facts">
-        <div><dt>Họ và tên</dt><dd>{user.name}</dd></div>
+      <h3>Thông tin liên hệ và đơn vị</h3>
+      <dl className="profile-contact">
         <div><dt>Email</dt><dd>{user.email}</dd></div>
         <div>
           <dt>{editing ? <label htmlFor="profile-phone">Số điện thoại</label> : 'Số điện thoại'}</dt>
@@ -66,7 +69,6 @@ export function PersonalProfile({ user }: { user: WorkspaceData['user'] }) {
             ? <input id="profile-phone" type="tel" autoComplete="tel" maxLength={20} value={draft} disabled={pending} onChange={(event) => setDraft(event.target.value)} />
             : phone || 'Chưa cập nhật'}</dd>
         </div>
-        <div><dt>Chức vụ</dt><dd>{profileUserType(user)}</dd></div>
         {user.role === 'can_bo_chuc_nang' || user.role === 'staff'
           ? <div><dt>Đơn vị</dt><dd>{user.departmentName || (user.role === 'staff' && user.faculty) || 'Chưa phân đơn vị'}</dd></div>
           : <div><dt>Khoa</dt><dd>{user.faculty || 'Chưa phân khoa'}</dd></div>}

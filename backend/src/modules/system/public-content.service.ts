@@ -1,7 +1,16 @@
+import { hasPublicActivityEvidence, publicCardEligibility, publicActivityEvidence } from '../activities/public-activity-policy';
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { activityImageUrl } from '../activities/activity-image';
+import { taskDeadline } from '../../common/task-deadline';
 import sanitize from 'sanitize-html';
 import { PrismaService } from '../../prisma/prisma.service';
+
+function audienceLabel(scope: string | null, faculty: string | undefined, cohorts: string[]) {
+  if (scope === 'toan_truong') return 'Toàn trường';
+  const department = faculty && (/^khoa\b/iu.test(faculty) ? faculty : `Khoa ${faculty}`);
+  const classes = cohorts.map(name => /^kh(?:óa|oá)\b/iu.test(name) ? name : `Khóa ${name}`);
+  return [department, ...classes].filter(Boolean).join(' · ');
+}
 
 const visibleActivities = { trang_thai: { in: ['progress', 'completed'] }, OR: [{ pham_vi: null }, { pham_vi: 'toan_truong' }] };
 
@@ -32,18 +41,52 @@ export class PublicContentService {
     return { items, nextCursor: records.length > 10 && last ? `${last.publishedAt}_${last.id}` : null };
   }
   async activities() {
-    const records = await this.prisma.hoat_dong.findMany({ where: visibleActivities,
-      orderBy: [{ chi_tiet_hoat_dong: { thoi_gian_bat_dau: 'desc' } }, { id_hoat_dong: 'desc' }], take: 10,
-      select: { id_hoat_dong: true, ten_hoat_dong: true, trang_thai: true, hinh_anh: true, chi_tiet_hoat_dong: { select: { dia_diem: true, thoi_gian_bat_dau: true } } },
-    });
-    return { items: records.map((row) => ({ id: row.id_hoat_dong, name: row.ten_hoat_dong, status: row.trang_thai, imageUrl: activityImageUrl(row.id_hoat_dong, row.hinh_anh), location: row.chi_tiet_hoat_dong?.dia_diem ?? null, startAt: row.chi_tiet_hoat_dong?.thoi_gian_bat_dau.toISOString() ?? null })) };
+    const items: {
+      id: number; name: string; status: string; imageUrl: string | null; scopeLabel: string;
+      location: string | null; locationNote: string | null; startAt: string; endAt: string;
+      registrations: number; capacity: number | null; points: number;
+    }[] = [];
+    let cursor: number | undefined;
+    do {
+      const records = await this.prisma.hoat_dong.findMany({
+        where: publicCardEligibility,
+        include: {
+          ...publicActivityEvidence,
+          khoa: { select: { ten_khoa: true } },
+          hoat_dong_khoa_hoc: {
+            orderBy: { id_khoa_hoc: 'asc' },
+            select: { id_khoa_hoc: true, khoa_hoc: { select: { ten_khoa_hoc: true } } },
+          },
+          _count: { select: { dang_ky_hoat_dong: true } },
+        },
+        orderBy: [{ chi_tiet_hoat_dong: { thoi_gian_bat_dau: 'desc' } }, { id_hoat_dong: 'desc' }],
+        take: 25, ...(cursor !== undefined && { cursor: { id_hoat_dong: cursor }, skip: 1 }),
+      });
+      for (const { khoa, _count, ...row } of records) {
+        const detail = row.chi_tiet_hoat_dong;
+        if (!detail || !hasPublicActivityEvidence(row)) continue;
+        const cohorts = row.hoat_dong_khoa_hoc.map(link => link.khoa_hoc.ten_khoa_hoc);
+        const scopeLabel = audienceLabel(row.pham_vi, khoa?.ten_khoa, cohorts);
+        if (!scopeLabel) continue;
+        items.push({
+          id: row.id_hoat_dong, name: row.ten_hoat_dong, status: row.trang_thai, scopeLabel,
+          imageUrl: activityImageUrl(row.id_hoat_dong, row.hinh_anh),
+          location: detail.dia_diem, locationNote: detail.ghi_chu_dia_diem,
+          startAt: detail.thoi_gian_bat_dau.toISOString(), endAt: detail.thoi_gian_ket_thuc.toISOString(),
+          registrations: _count.dang_ky_hoat_dong, capacity: row.gioi_han_dang_ky, points: row.diem_hoat_dong,
+        });
+        if (items.length === 10) break;
+      }
+      cursor = records.length === 25 ? records.at(-1)?.id_hoat_dong : undefined;
+    } while (items.length < 10 && cursor !== undefined);
+    return { items };
   }
 
   async officerActivities(userId: number, activityId?: number) {
     const where = activityId === undefined ? visibleActivities : {
       id_hoat_dong: activityId,
       OR: [visibleActivities, {
-        trang_thai: { not: 'draft' },
+        trang_thai: { notIn: ['draft', 'pending_approve'] },
         chi_tiet_hoat_dong: { phan_cong_nhiem_vu: { some: { id_nguoi_dung: userId } } },
       }],
     };
@@ -78,6 +121,7 @@ export class PublicContentService {
       ...(assignments && { assignments: assignments.map((task) => ({
         id: task.id_phan_cong, name: task.ten_nhiem_vu, description: task.mo_ta_nhiem_vu,
         type: task.loai_nhiem_vu, status: task.trang_thai, assignee: task.nguoi_dung.ho_ten, mine: task.id_nguoi_dung === userId,
+        deadlineAt: row.chi_tiet_hoat_dong && taskDeadline(row.chi_tiet_hoat_dong, task.loai_nhiem_vu),
         startAt: task.thoi_gian_bat_dau, endAt: task.thoi_gian_ket_thuc,
       })) }),
     })) };

@@ -53,6 +53,8 @@ model dang_ky_hoat_dong {
 model de_xuat_hoat_dong {
   id_de_xuat        Int              @id @default(autoincrement()) @db.UnsignedInt
   id_don_vi         Int              @db.UnsignedInt
+  tep_ke_hoach      String?          @db.VarChar(500)
+  ma_gui            String?          @unique(map: "uq_de_xuat_ma_gui") @db.VarChar(36)
   ben_lien_he       String?          @db.VarChar(150)
   email_lien_he     String?          @db.VarChar(150)
   so_dien_thoai     String?          @db.VarChar(20)
@@ -145,6 +147,7 @@ model phong_ban {
 }
 
 model minh_chung_hoat_dong {
+  diem_de_xuat                                               Int?
   id_minh_chung                                              Int              @id @default(autoincrement()) @db.UnsignedInt
   id_nguoi_nop                                               Int              @db.UnsignedInt
   ten_hoat_dong                                              String           @db.VarChar(255)

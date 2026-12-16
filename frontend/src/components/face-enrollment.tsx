@@ -2,7 +2,8 @@
 
 import { DialogCloseButton } from './dialog-close-button';
 
-import { useEffect, useRef, useState } from 'react';
+import { Icon } from './icon';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useToast } from './toast';
 
 function cameraError(error: unknown) {
@@ -30,19 +31,24 @@ export function FaceEnrollment(props: {
   const { purpose, onCancel } = props;
   const attendance = purpose === 'attendance';
   const video = useRef<HTMLVideoElement>(null);
-  const confirmation = useRef<HTMLDialogElement>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
   const [camera, setCamera] = useState<'idle' | 'loading' | 'ready' | 'error'>(attendance ? 'loading' : 'idle');
   const [opening, setOpening] = useState(attendance ? 1 : 0);
   const [pending, setPending] = useState(false);
   const [expired, setExpired] = useState(false);
-  const toast = useToast();
+  const notify = useToast();
+  const toast = useCallback((kind: 'error', message: string) => {
+    notify(kind, message, dialog.current);
+  }, [notify]);
   const [registered, setRegistered] = useState(false);
   const [acknowledged, setAcknowledged] = useState(false);
   const enrolling = purpose === 'enroll';
 
   useEffect(() => {
-    if (registered) confirmation.current?.showModal();
-  }, [registered]);
+    const modal = dialog.current;
+    modal?.showModal();
+    return () => modal?.close();
+  }, []);
 
   useEffect(() => {
     if (attendance) return;
@@ -148,38 +154,57 @@ export function FaceEnrollment(props: {
     }
   }
 
-  if (registered) return <div className="auth-card surface face-scan">
-    <h1>Đăng ký khuôn mặt</h1>
-    <p className="page-description">Đăng ký khuôn mặt thành công. Đăng nhập ngay.</p>
-    <dialog ref={confirmation} className="surface face-guide" aria-labelledby="face-enrollment-success" onCancel={(event) => event.preventDefault()}>
-      <h2 id="face-enrollment-success">Đăng ký khuôn mặt thành công!</h2>
-      <p>Bạn đã đăng ký Face ID thành công. Vui lòng quay lại trang đăng nhập để xác thực khuôn mặt và truy cập hệ thống.</p>
-      <div className="face-guide-actions">
-        <button type="button" className="button button-primary" onClick={() => {
-          confirmation.current?.close();
-          setAcknowledged(true);
-        }}>Đồng ý</button>
-      </div>
-    </dialog>
-    {acknowledged && <div><button type="button" className="button button-primary" onClick={onCancel}>Quay lại đăng nhập</button></div>}
-  </div>;
-
-  return <div className={attendance ? 'face-scan' : 'auth-card surface face-scan'}>
-    {attendance ? <h2>Xác thực khuôn mặt</h2> : <h1>{enrolling ? 'Đăng ký khuôn mặt' : 'Xác thực khuôn mặt'}</h1>}
-    {attendance && <DialogCloseButton disabled={pending} onClose={onCancel} />}
+  const scan = <>
     <p id="face-scan-guide">Cấp quyền camera khi được hỏi. Chọn nơi đủ sáng, nhìn thẳng và đặt khuôn mặt vào giữa khung.{enrolling && ' Hệ thống lưu mẫu mã hóa sau khi đăng ký.'}</p>
+    {!attendance && !expired && camera !== 'ready' && <div className="face-placeholder" aria-hidden="true">
+      <svg viewBox="0 0 96 96" width="96" height="96" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round">
+        <path d="M10 30V18q0-8 8-8h12m36 0h12q8 0 8 8v12m0 36v12q0 8-8 8H66m-36 0H18q-8 0-8-8V66" />
+        <path d="M33 34v7m30-7v7m-15-7v16q0 4-5 4m-9 8q14 13 28 0" />
+      </svg>
+    </div>}
+    {!attendance && expired && <p role="alert">Phiên đã hết hạn hoặc hết lượt thử. Vui lòng đăng nhập lại.</p>}
     <div className="face-guide-preview" hidden={camera !== 'ready' || expired}>
       <video ref={video} muted playsInline aria-label="Hình ảnh xem trước từ camera" aria-describedby="face-scan-guide" />
     </div>
     {camera === 'loading' && !expired && <p role="status">Đang chờ quyền truy cập camera…</p>}
-    <div className="face-guide-actions">
-      {!attendance && <button className="button button-outline" type="button" disabled={pending} onClick={onCancel}>Quay về đăng nhập</button>}
-      {!expired && (camera === 'ready'
+    {!expired && <div className="face-guide-actions">
+      {camera === 'ready'
         ? <button className="button button-primary" type="button" disabled={pending} onClick={() => void capture()}>{pending ? 'Đang xử lý…' : enrolling ? 'Chụp và đăng ký' : 'Chụp và xác thực'}</button>
         : <button className="button button-primary" type="button" disabled={camera === 'loading'} onClick={() => {
           setCamera('loading');
           setOpening((value) => value + 1);
-        }}>{camera === 'error' ? 'Thử mở lại camera' : 'Mở camera'}</button>)}
-    </div>
+        }}>{camera === 'error' ? 'Thử mở lại camera' : 'Mở camera'}</button>}
+    </div>}
+  </>;
+  if (attendance) return <div className="face-scan">
+    <h2>Xác thực khuôn mặt</h2>
+    <DialogCloseButton disabled={pending} onClose={onCancel} />
+    {scan}
   </div>;
+
+  function close() {
+    if (pending) return;
+    dialog.current?.close();
+    onCancel();
+  }
+
+  return <dialog id="login-face" ref={dialog} className="login-face" aria-labelledby="login-face-title"
+    onCancel={(event) => {
+      event.preventDefault();
+      if (!registered || acknowledged) close();
+    }}>
+    <div className="face-heading">
+      <span><Icon name={registered ? 'check' : 'shield'} />CM UTE</span>
+      {(!registered || acknowledged) && <DialogCloseButton disabled={pending} onClose={close} />}
+    </div>
+    <h2 id="login-face-title">{registered ? 'Đăng ký khuôn mặt thành công!' : enrolling ? 'Đăng ký khuôn mặt' : 'Xác thực khuôn mặt'}</h2>
+    {registered ? <div className="face-scan">
+      <p>Bạn đã đăng ký Face ID thành công. Vui lòng quay lại trang đăng nhập để xác thực khuôn mặt và truy cập hệ thống.</p>
+      <div className="face-guide-actions">
+        {acknowledged
+          ? <button type="button" className="button button-primary" onClick={close}>Quay lại đăng nhập</button>
+          : <button type="button" className="button button-primary" onClick={() => setAcknowledged(true)}>Đồng ý</button>}
+      </div>
+    </div> : <div className="face-scan">{scan}</div>}
+  </dialog>;
 }

@@ -6,8 +6,9 @@ import { SelectField } from './select-field';
 const hours = Array.from({ length: 24 }, (_, index) => String(index).padStart(2, '0'));
 const minutes = Array.from({ length: 12 }, (_, index) => String(index * 5).padStart(2, '0'));
 
-export function DateTimeField({ label, name, defaultValue, required, onChange, onValueChange }: {
+export function DateTimeField({ label, name, defaultValue, required, error, onChange, onValueChange }: {
   label: string; name: string; defaultValue?: string | null; required?: boolean; onChange?: () => void;
+  error?: string;
   onValueChange?: (value: string) => void;
 }) {
   const id = useId();
@@ -30,7 +31,8 @@ export function DateTimeField({ label, name, defaultValue, required, onChange, o
   return <fieldset className="date-time-field" onChange={onChange}>
     <legend>{label}</legend>
     <div className="date-time-parts">
-      <label className="field" htmlFor={id}>Ngày<input id={id} type="date" value={date} required={required || hasInput}
+      <label className="field" htmlFor={id}>Ngày<input id={id} type="date" value={date} aria-invalid={error ? true : undefined}
+        aria-describedby={error ? `${id}-error` : undefined} required={required || hasInput}
         onChange={(event) => {
           const nextDate = event.target.value;
           setDate(nextDate);
@@ -47,6 +49,7 @@ export function DateTimeField({ label, name, defaultValue, required, onChange, o
         {minutes.map((item) => <option key={item}>{item}</option>)}
       </SelectField></label>
     </div>
+    {error && <p className="form-error" id={`${id}-error`} role="alert">{error}</p>}
     <input name={name} type="hidden" value={value ?? ''} />
   </fieldset>;
 }

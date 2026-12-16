@@ -14,7 +14,7 @@ export function readDatabaseConfig(environment = process.env) {
       throw new Error();
     }
     const host = url.hostname.startsWith('[') ? url.hostname.slice(1, -1) : url.hostname;
-    return { host, port, user, password, database };
+    return { host, port, user, password, database, cachingRsaPublicKey: environment.MYSQL_CACHING_RSA_PUBLIC_KEY || undefined };
   } catch {
     throw new Error('DATABASE_URL must contain a valid mysql://user:password@host:port/database URL without query parameters.');
   }
