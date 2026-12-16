@@ -184,7 +184,8 @@ Module chỉ tạo thành phần cần dùng: `controllers`, `dto`, `application
 |---|---|
 | Tài khoản | `pending_activation`, `pending_faceio`, `active`, `locked` |
 | Loại người dùng | `student`, `staff` (`NULL` legacy không cấp quyền sinh viên) |
-| Hoạt động | `draft`, `published`, `pending`, `progress`, `pending_issues`, `issues`, `pending_completed`, `completed`, `cancelled` |
+| Hoạt động | `draft`, `pending_approve`, `published`, `pending`, `progress`, `pending_issues`, `issues`, `pending_completed`, `completed`, `cancelled` |
+| Hồ sơ xét duyệt hoạt động | `pending`, `approved`, `rejected`, `withdrawn` |
 | Loại nhiệm vụ | `leader`, `member` (`NULL` không bao giờ cấp quyền leader) |
 | Trạng thái nhiệm vụ | `assigned`, `in_progress`, `pending_review`, `completed` (**không có** `cancelled`) |
 | Đăng ký | `registered`, `completed`, `missed` (tự hủy = hard delete) |
@@ -260,7 +261,8 @@ Admin mở khóa → khôi phục trạng thái trước khi khóa. Các tài kh
 **Chế độ tạm thời:** Áp dụng quy tắc tự chốt và tạm dừng xác nhận hoàn thành tại [Hướng dẫn khôi phục duyệt hoàn thành](./rollback-activity-completion.md). Quy tắc này thay đổi mốc chốt và thao tác xác nhận thủ công trong các mục 6.1, 6.3, 6.4 và các luồng liên quan bên dưới.
 
 ```text
-draft --publish--> published --00:00 local D-1--> pending --startAt--> progress
+draft --submit review--> pending_approve --decision/withdraw--> draft
+draft --publish approved snapshot--> published --00:00 local D-1--> pending --startAt--> progress
 published|pending --cancel before startAt--> cancelled  (terminal)
 progress --incident--> pending_issues --resume before endAt--> progress
 pending_issues --end/close--> issues                 (terminal)
@@ -513,6 +515,8 @@ Một tính năng chỉ hoàn tất khi: (1) truy vết được về §14 (đ�
 
 Các mục UI bên dưới là **hợp đồng hành vi** của hệ thống; kết hợp với §§5–13 để thực thi đúng quyền, transaction, bảo mật và kiểm thử. Các tên `UI-*`, `NOTI-*` dùng làm mã truy vết nội bộ của chính file này. Mọi đường ghi phải dùng backend validation và authoritative DB state; client validation chỉ để tăng trải nghiệm.
 
+**Ngoại lệ phạm vi presentation khi Full UI/UX Redesign được giao rõ ràng:** Các mô tả hình thức tại §14 và các mục khác (số cột, card/table, vị trí header/footer, tab, cách bố trí điều hướng, kích thước, vị trí nhãn, kiểu vùng cuộn) là tham chiếu thiết kế cũ, không bắt buộc giữ nguyên. Agent được lựa chọn hình thức mới theo `docs/UI_UX_DESIGN_GUIDELINES.md`. Ngoại lệ này không thay đổi quyền, dữ liệu, nội dung nghiệp vụ, điều kiện hiển thị/thao tác, trình tự nghiệp vụ, xác nhận, validation, số lượng/phân trang theo contract, API, URL/deep link, trạng thái hoặc yêu cầu bảo mật. Nếu không thể phân biệt hình thức với hành vi nghiệp vụ, giữ hành vi và báo cáo phần chưa xác định. Không dùng ngoại lệ để triển khai mục BLOCKED hoặc sửa sai khác nghiệp vụ/schema trong nhiệm vụ redesign.
+
 ### 14.0. Quy chuẩn UI dùng chung
 
 - Giao diện responsive: quản lý ưu tiên bảng/form ở desktop, một cột và tương tác chạm dễ dùng ở mobile; thông tin tiếng Việt, DB/API literals không dịch.
@@ -684,6 +688,8 @@ Staff dùng `POST /api/v1/activities/spreadsheet` với tệp multipart `plan` t
 ---
 
 ### 14.5. Đề xuất hoạt động từ đơn vị bên ngoài (Nhóm 05, module `proposals`)
+
+**Quy trình tiếp nhận áp dụng cho redesign.** Khách gửi đề xuất kèm tệp kế hoạch qua cổng công khai. Tệp lưu riêng tư. Nhân viên xem đề xuất và chuẩn bị nội dung/phạm vi trong editor. Lần gửi xét duyệt đầu tiên tạo hoạt động, liên kết đề xuất, hồ sơ và snapshot trong cùng transaction. `approved` của đề xuất ghi nhận nhân viên đã chấp nhận và chuyển hồ sơ. Cán bộ quyết định trên hồ sơ xét duyệt hoạt động. Hoạt động nội bộ và bên ngoài sử dụng cùng điều kiện duyệt phiên bản trước công bố. `khoa` do lãnh đạo đúng khoa xét duyệt, `khoa_hoc` và `toan_truong` do lãnh đạo Phòng CTSV xét duyệt. Khi bị từ chối hoặc đã rút trước quyết định, lần gửi sau dùng lại hoạt động và tạo snapshot mới. Nhân viên liên hệ đơn vị bên ngoài ngoài hệ thống.
 
 #### 14.5.1. UI-PRP-01 — Nộp đề xuất công khai
 

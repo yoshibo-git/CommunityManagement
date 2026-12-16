@@ -46,7 +46,7 @@ export function SiteFooter() {
           </ul>
         </section>
       </div>
-      <div className="footer-copyright"><div className="container">© Copyright All by Quoc Cuong 2026</div></div>
+      <div className="footer-copyright"><div className="container">© 2026 Quoc Cuong</div></div>
     </footer>
   );
 }

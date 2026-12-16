@@ -1,49 +1,109 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { titleWithDates, type SystemActivity } from '@/lib/workspace';
 import { activitiesUrl, displayDate } from '@/lib/officer-activities';
 import { OfficerListFilters } from './officer-list-filters';
-import { TaskCompletion } from './task-completion';
+import { TaskCompletion, taskStatus, taskTypes } from './task-completion';
+import { ActivityMedia } from './activity-media';
+import { SelectField } from './select-field';
+import { Icon } from './icon';
+import card from '../features/public-portal/public-portal.module.css';
+import styles from './workspace.module.css';
 
-type Assignment = SystemActivity['tasks'][number] & { description: string | null; type: string | null };
-export type AssignedActivity = Pick<SystemActivity, 'id' | 'name' | 'status' | 'startAt' | 'endAt'> & { tasks: Assignment[] };
-
-const taskLabels: Record<string, string> = {
-  assigned: 'Được giao', in_progress: 'Đang thực hiện', pending_review: 'Chờ đánh giá', completed: 'Đã hoàn thành',
+export type AssignedActivity = Pick<SystemActivity, 'id' | 'name' | 'status' | 'startAt' | 'endAt' | 'imageUrl' | 'location' | 'locationNote'> & {
+  points?: number; tasks: (SystemActivity['tasks'][number] & { assignee?: string })[];
 };
-const roleLabels: Record<string, string> = { leader: 'Trưởng BTC', member: 'Thành viên BTC' };
-const roleOptions = Object.entries(roleLabels).map(([value, label]) => ({ value, label }));
+const roleOptions = Object.entries(taskTypes).map(([value, label]) => ({ value, label }));
 
-export function OfficerTaskCards({ activities, linkToActivity = false }: { activities: AssignedActivity[]; linkToActivity?: boolean }) {
+export function OfficerTaskCards({ activities, linkToActivity = false, student = false, manager = false }: {
+  activities: AssignedActivity[]; linkToActivity?: boolean; student?: boolean; manager?: boolean;
+}) {
   const [search, setSearch] = useState('');
   const [type, setType] = useState('');
+  const [filtersOpen, setFiltersOpen] = useState(linkToActivity);
+  const [confirmed, setConfirmed] = useState(false);
+  const [status, setStatus] = useState('');
+  const [now, setNow] = useState(0);
+  useEffect(() => {
+    let timer: number;
+    function update() {
+      const time = Date.now();
+      setNow(time);
+      const next = activities.flatMap(a => a.tasks.map(t => Date.parse(t.deadlineAt ?? '') + 1))
+        .reduce((min, n) => n > time ? Math.min(min, n) : min, Infinity);
+      if (Number.isFinite(next)) timer = window.setTimeout(update, Math.min(next - time, 2147483647));
+    }
+    update();
+    return () => clearTimeout(timer);
+  }, [activities]);
   const keyword = search.trim().toLocaleLowerCase('vi');
-  const tasks = activities.flatMap(({ id, name, status, startAt, endAt, tasks }) => tasks.map((task) => ({
-    ...task, activity: name, activityId: id, activityTitle: titleWithDates(name, startAt, endAt),
-    canComplete: !['draft', 'cancelled', 'issues'].includes(status),
+  const tasks = activities.flatMap(activity => activity.tasks.map(task => ({
+    task, activity, state: ['completed', 'pending_review'].includes(task.status) ? task.status :
+      now > Date.parse(task.deadlineAt ?? '') ? 'overdue' : 'assigned',
   })));
-  const visible = tasks.filter((task) => (!type || task.type === type) &&
-    [task.name, task.activity].some((name) => name.toLocaleLowerCase('vi').includes(keyword)))
-    .sort((a, b) => Number(a.status === 'completed') - Number(b.status === 'completed'));
+  const visible = tasks.filter(({ task, activity, state }) =>
+    (!confirmed || state === 'completed' || state === 'pending_review') && (!status || state === status) && (!type || task.type === type) &&
+    [task.name, activity.name].some(name => name.toLocaleLowerCase('vi').includes(keyword)))
+    .sort((a, b) => Number(a.task.status === 'completed') - Number(b.task.status === 'completed'));
+  const filtered = search || type || status;
 
-  return <>
-    <OfficerListFilters search={search} placeholder="Nhập tên nhiệm vụ hoặc hoạt động" onSearch={setSearch}
-      filterLabel="Loại nhiệm vụ" filter={type} onFilter={setType} options={roleOptions} />
-    {visible.map((task) => <article key={task.id} className="surface task-card">
-      <div className="activity-card-top"><h2>{task.name}</h2>
-        <span className="status-label" data-status={task.status}>{taskLabels[task.status] ?? 'Chưa xác định'}</span></div>
-      <div className="task-card-context">{linkToActivity ? <Link href={`${activitiesUrl}&activity=${task.activityId}&from=tasks`} prefetch={false}>{task.activity}</Link>
-        : task.activity} · <TaskCompletion activityId={task.activityId} activityTitle={task.activityTitle} taskId={task.id} name={task.name} status={task.status}
-          description={task.description} type={task.type} startAt={task.startAt} endAt={task.endAt} enabled={task.canComplete} />
+  return <section className={styles.activityList} aria-label="Danh sách nhiệm vụ">
+    <div className={styles.toolbar}>
+      <section className={styles.activityTabs} role="group" aria-label="Nhóm nhiệm vụ">
+        <button type="button" aria-pressed={!confirmed} onClick={() => { setConfirmed(false); setStatus(''); }}>Tất cả nhiệm vụ</button>
+        <button type="button" aria-pressed={confirmed} onClick={() => { setConfirmed(true); setStatus(''); }}>Đã xác nhận</button>
+      </section>
+      <button className={styles.filterToggle} type="button" aria-expanded={filtersOpen}
+        aria-controls="task-filters" onClick={() => setFiltersOpen(value => !value)}>
+        <Icon name="search" />Tìm kiếm và bộ lọc
+        {!filtersOpen && filtered && <span>Đang áp dụng</span>}
+        <Icon name="chevronDown" />
+      </button>
+      <div className={styles.taskFilters} id="task-filters" hidden={!filtersOpen}>
+        <OfficerListFilters search={search} placeholder="Nhập tên nhiệm vụ hoặc hoạt động" onSearch={setSearch}
+          filterLabel="Loại nhiệm vụ" filter={type} onFilter={setType} options={roleOptions}>
+          <label className="field">Trạng thái
+            <SelectField value={status} onChange={event => setStatus(event.target.value)}>
+              <option value="">Tất cả</option>
+              {!confirmed && <option value="assigned">Chưa hoàn thành</option>}
+              {!confirmed && <option value="overdue">Quá hạn</option>}
+              <option value="pending_review">Chờ xác nhận</option>
+              <option value="completed">Hoàn thành</option>
+            </SelectField>
+          </label>
+        </OfficerListFilters>
       </div>
-      {task.description && <p>{task.description}</p>}
-      {task.startAt && <p>Bắt đầu · <time dateTime={task.startAt}>{displayDate(task.startAt)}</time></p>}
-      {task.endAt && <p>Kết thúc · <time dateTime={task.endAt}>{displayDate(task.endAt)}</time></p>}
-    </article>)}
+    </div>
+    {visible.length > 0 && <div className={styles.grid}>
+      {visible.map(({ task, activity, state }) => <article className={card.card} key={task.id} aria-labelledby={`task-${task.id}`}>
+        <ActivityMedia src={activity.imageUrl} preview />
+        <div className={card.body}>
+          <div className={card.badges}>
+            <span className="status-label" data-status={state}>{taskStatus(state)}</span>
+            {student && activity.points != null && <span className={card.points}>+{activity.points} điểm</span>}
+          </div>
+          <h3 id={`task-${task.id}`}>{linkToActivity
+            ? <Link href={`${activitiesUrl}&activity=${activity.id}&from=tasks`} prefetch={false}>{activity.name}</Link>
+            : activity.name}{titleWithDates('', activity.startAt, activity.endAt)}</h3>
+          <strong data-task-name="">{task.name}</strong>
+          {task.description && <p className={card.description}>{task.description}</p>}
+          <p><Icon name="document" /><span>{taskTypes[task.type ?? ''] ?? 'Chưa xác định'}{manager && task.assignee && ` - ${task.assignee}`}</span></p>
+          <p><Icon name="location" />{[activity.locationNote, activity.location].filter(Boolean).join(' — ') || 'Chưa có địa điểm'}</p>
+          <p><Icon name="calendar" />Hạn hoàn thành: {task.deadlineAt
+            ? <time dateTime={task.deadlineAt}>{displayDate(task.deadlineAt)}</time> : 'Chưa có thông tin'}</p>
+        </div>
+        <footer className={card.controls}>
+          <TaskCompletion card proxy={manager} review={manager} assignee={task.assignee} activityId={activity.id} activityTitle={titleWithDates(activity.name, activity.startAt, activity.endAt)}
+            taskId={task.id} name={task.name} status={task.status} description={task.description} type={task.type}
+            startAt={task.startAt} endAt={task.endAt} deadlineAt={task.deadlineAt}
+            enabled={!['draft', 'pending_approve', 'cancelled', 'issues'].includes(activity.status)} />
+        </footer>
+      </article>)}
+    </div>}
     {!visible.length && <div className="surface workspace-empty">
       <p role="status">{tasks.length ? 'Không tìm thấy nhiệm vụ phù hợp.' : 'Chưa có nhiệm vụ được giao.'}</p>
     </div>}
-  </>;
+  </section>;
 }

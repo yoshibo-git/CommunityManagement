@@ -1,10 +1,11 @@
 import { SiteHeader } from './site-header';
-import { SiteFooter } from './site-footer';
 import { AuthProvider } from './auth-context';
 import { backendUrl, sessionHeaders } from '@/lib/backend';
 import type { WorkspaceData } from '@/lib/workspace';
+import type { Theme } from '@/lib/theme';
+import { WorkspaceFrame } from './workspace-frame';
 
-export async function SiteFrame({ children }: { children: React.ReactNode }) {
+export async function SiteFrame({ children, theme }: { children: React.ReactNode; theme: Theme }) {
   const headers = await sessionHeaders();
   let user: WorkspaceData['user'] | null = null;
   if (headers.Cookie) {
@@ -14,8 +15,8 @@ export async function SiteFrame({ children }: { children: React.ReactNode }) {
     if (response?.ok) user = await response.json() as WorkspaceData['user'];
   }
   return <AuthProvider initialUser={user}>
-    <SiteHeader />
-    <main id="noi-dung" tabIndex={-1}>{children}</main>
-    <SiteFooter />
+    <WorkspaceFrame theme={theme} header={<SiteHeader initialTheme={theme} />}>
+      {children}
+    </WorkspaceFrame>
   </AuthProvider>;
 }

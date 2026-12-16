@@ -66,7 +66,7 @@ export function AttendanceSessionDetails({ sessions }: { sessions: SystemActivit
 
 export function AttendanceConfiguration({ activity, serverTime }: { activity: SystemActivity; serverTime: string }) {
   const awaitingReview = activity.status === 'pending_completed';
-  const draft = activity.status === 'draft';
+  const draft = ['draft', 'pending_approve'].includes(activity.status);
   const paused = activity.status === 'pending_issues';
   const [type, setType] = useState<(typeof types)[number]>(awaitingReview ? 'check_out' : 'check_in');
   const endedCheckIn = awaitingReview && type === 'check_in';
@@ -88,7 +88,7 @@ export function AttendanceConfiguration({ activity, serverTime }: { activity: Sy
   const snapshot = Date.parse(serverTime);
   const now = Math.max(snapshot, clock ?? snapshot);
   const activityEnd = Date.parse(activity.endAt ?? '');
-  const checkoutDeadline = activityEnd + 2 * 60 * 60 * 1000;
+  const checkoutDeadline = activityEnd + 60 * 60 * 1000;
   const unconfiguredCheckout = awaitingReview && type === 'check_out' && !session;
   const checkoutExpired = unconfiguredCheckout && now >= checkoutDeadline;
   const clockEnd = unconfiguredCheckout && Number.isFinite(checkoutDeadline) ? checkoutDeadline : sessionEnd;
@@ -161,6 +161,10 @@ export function AttendanceConfiguration({ activity, serverTime }: { activity: Sy
     const endAt = String(form?.get('endAt') ?? '');
     if (form && (!Number.isFinite(Date.parse(startAt)) || !Number.isFinite(Date.parse(endAt)))) {
       toast('error', 'Chọn đủ ngày, giờ và phút theo bước 5 phút.');
+      return;
+    }
+    if (form && type === 'check_out' && Date.parse(endAt) > checkoutDeadline) {
+      toast('error', 'Phiên Check-out phải kết thúc chậm nhất 1 giờ sau khi hoạt động kết thúc.');
       return;
     }
     setPending(true);
@@ -248,7 +252,7 @@ export function AttendanceConfiguration({ activity, serverTime }: { activity: Sy
     </div>
   </dialog>;
 
-  if (draft) return <form className="surface editor-fields" noValidate onSubmit={(event) => {
+  if (draft) return <form className="record-register editor-fields attendance-draft" noValidate onSubmit={(event) => {
     event.preventDefault();
     void saveDraft(new FormData(event.currentTarget));
   }}>
@@ -266,10 +270,10 @@ export function AttendanceConfiguration({ activity, serverTime }: { activity: Sy
     </div>
   </form>;
 
-  return <div className="activity-detail-grid attendance-configuration-grid">
-    <section className="surface activity-detail">
+  return <div className="record-register attendance-console">
+    <section className="attendance-console-settings">
       <div className="activity-detail-section-heading"><h2>Cấu hình phiên điểm danh</h2></div>
-      <div className="evidence-tabs" role="group" aria-label="Loại phiên điểm danh">
+      <div className="attendance-switch" role="group" aria-label="Loại phiên điểm danh">
         {types.map((item) => <button key={item} type="button" className="button button-outline" disabled={pending} aria-pressed={type === item} onClick={() => setType(item)}>
           {item === 'check_in' ? 'Check-in' : 'Check-out'}
         </button>)}
@@ -288,7 +292,7 @@ export function AttendanceConfiguration({ activity, serverTime }: { activity: Sy
       </form>
       {cancelConfirmation}
     </section>
-    {!draft && <section className="surface activity-detail">
+    {!draft && <section className="attendance-console-qr">
       <div className="activity-detail-section-heading"><h2>Mã QR điểm danh</h2></div>
       <div className="attendance-qr-preview">
         <p role="timer"><strong>{countdownText}</strong></p>

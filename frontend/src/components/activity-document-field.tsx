@@ -27,12 +27,12 @@ export async function requestActivitySpreadsheet<T>(file: File, preview = false,
 }
 
 export function ActivityDocumentField({ label, documentLabel, savedName, savedUrl, selected, removed, onSelect, onRemove, onReadPlan, readingPlan,
-  evidence = false, disabled = false }: {
+  evidence = false, external = false, disabled = false }: {
   label: string; documentLabel: string; savedName?: string | null; savedUrl?: string | null;
   selected: ActivityDocument | null; removed: boolean;
   onReadPlan?: (file: File) => void; readingPlan?: boolean;
   onSelect: (document: ActivityDocument | null) => void; onRemove: () => void;
-  evidence?: boolean; disabled?: boolean;
+  evidence?: boolean; external?: boolean; disabled?: boolean;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const previewDialog = useRef<HTMLDialogElement>(null);
@@ -43,12 +43,12 @@ export function ActivityDocumentField({ label, documentLabel, savedName, savedUr
   const [previewName, setPreviewName] = useState('');
   const name = selected?.file.name ?? (removed ? '' : savedName ?? '');
   const pdf = /\.pdf$/i.test(name);
-  const image = evidence && /\.(jpe?g|png|webp)$/i.test(name);
-  const openInBrowser = pdf || image;
+  const image = (external || evidence) && /\.(jpe?g|png|webp)$/i.test(name);
+  const openInBrowser = external || pdf || image;
   const officeDownload = evidence && /\.(docx?|pptx?)$/i.test(name);
-  const accept = evidence ? '.doc,.docx,.xls,.xlsx,.ppt,.pptx,.pdf,.jpg,.jpeg,.png,.webp' : '.pdf,.xls,.xlsx';
-  const hint = evidence ? 'Word, Excel, PowerPoint, PDF hoặc ảnh JPG, PNG, WebP' : 'PDF, XLS hoặc XLSX';
-  const maxMiB = evidence ? taskEvidenceMaxMiB : 5;
+  const accept = external ? '.jpg,.jpeg,.png,.pdf' : evidence ? '.doc,.docx,.xls,.xlsx,.ppt,.pptx,.pdf,.jpg,.jpeg,.png,.webp' : '.pdf,.xls,.xlsx';
+  const hint = external ? 'JPG, JPEG, PNG hoặc PDF' : evidence ? 'Word, Excel, PowerPoint, PDF hoặc ảnh JPG, PNG, WebP' : 'PDF, XLS hoặc XLSX';
+  const maxMiB = external ? 10 : evidence ? taskEvidenceMaxMiB : 5;
   const preview = selected?.url ?? (!removed && savedUrl ? savedUrl + (pdf ? '?preview=1' : '') : null);
 
   async function openSpreadsheet() {
@@ -96,7 +96,7 @@ export function ActivityDocumentField({ label, documentLabel, savedName, savedUr
             aria-label={`Tải xuống tệp ${documentLabel}`} title="Tải xuống để mở tệp"><Icon name="download" /></a>
           : <button type="button" className="button button-outline" aria-label={`Xem tệp ${documentLabel}`} title="Xem"
             disabled={!preview || loadingPreview} aria-busy={loadingPreview} onClick={() => void openSpreadsheet()}><Icon name="eye" /></button>}
-        <button type="button" className="button button-outline activity-danger" aria-label={`Gỡ tệp ${documentLabel}`} title="Gỡ" disabled={disabled || !name}
+        <button type="button" className="button button-outline activity-danger" aria-label={`Gỡ tệp ${documentLabel}`} title="Gỡ" disabled={disabled || !name || (external && !selected)}
           onClick={() => { if (selected) onSelect(null); else onRemove(); }}><Icon name="close" /></button>
         {onReadPlan && <button type="button" className="button button-outline" aria-label="Đọc tệp kế hoạch"
           title="Đọc tệp kế hoạch Excel theo mẫu" disabled={!selected || !/\.xlsx$/i.test(name) || readingPlan}

@@ -3,7 +3,6 @@
 import { DialogCloseButton } from './dialog-close-button';
 
 import Link from 'next/link';
-import { BackLink } from './back-link';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ActivityAttendanceResults } from './activity-attendance-results';
 import { OngoingActivityAction } from './ongoing-activity-action';
@@ -13,6 +12,7 @@ import { useToast } from './toast';
 import { automaticActivityCompletion, formatActivityDay, officerReviewsUrl, titleWithDates, type SystemActivity } from '@/lib/workspace';
 
 type Review = {
+  external?: boolean;
   id_yeu_cau_duyet: number; id_hoat_dong: number; lan_gui: number; trang_thai: string;
   name: string; thoi_gian_gui: string;
   startAt: string | null; endAt: string | null;
@@ -141,7 +141,6 @@ export function ActivityReviews({ reviewId, officer, historyOnly = false, activi
     return (!historyStatus || row.trang_thai === historyStatus) && searchKey(row.name).includes(keyword);
   });
   return <div className={embedded ? 'activity-reviews' : 'container system-workspace activity-reviews'}>
-    {reviewId !== null && <BackLink href={(embedded ? officerReviewsUrl : reviewsUrl) + (historyOnly || (officer && item && item.trang_thai !== 'pending') ? '&tab=history' : '')}>Quay lại danh sách hoạt động</BackLink>}
     {workspaceNavigation}
     {(!embedded || reviewId !== null) && <div className={reviewId === null ? 'workspace-heading' : 'workspace-heading review-detail-heading'}><h1>{reviewId === null && officer ? 'Hoạt động' : 'Xét duyệt hoạt động'}</h1>
       {reviewId === null && !officer && <Link className="button button-outline" href="/system?view=activities">Quản lý hoạt động</Link>}
@@ -187,7 +186,7 @@ export function ActivityReviews({ reviewId, officer, historyOnly = false, activi
           {results === activity.id && <ActivityAttendanceResults activityId={activity.id} />}
         </li>)}</ul> : <div className="surface workspace-empty"><p role="status">{activities === null ? 'Tài khoản chưa có quyền duyệt hoàn thành.' :
           filteredSchedule ? 'Không tìm thấy hoạt động phù hợp.' : 'Chưa có hoạt động chờ duyệt hoàn thành.'}</p></div>
-      ) : visibleReviews || completedHistory.length ? (visibleReviews?.length || completedHistory.length) ? <ul className="review-list">{visibleReviews?.map((row) => <li key={`publication:${row.id_yeu_cau_duyet}`}>
+      ) : visibleReviews || completedHistory.length ? (visibleReviews?.length || completedHistory.length) ? <ul className="review-list" data-history={history}>{visibleReviews?.map((row) => <li key={`publication:${row.id_yeu_cau_duyet}`}>
         {history ? <Link className="surface review-card review-link review-history-entry" href={`${embedded ? officerReviewsUrl + '&tab=history&' : '/system?'}review=${row.id_yeu_cau_duyet}`}>
           <div className="review-history-summary">
             <h2>{titleWithDates(row.name, row.startAt, row.endAt)} · Công bố</h2>
@@ -195,7 +194,7 @@ export function ActivityReviews({ reviewId, officer, historyOnly = false, activi
           </div>
           <span className="status-label review-status" data-status={row.trang_thai}>{labels[row.trang_thai]}</span>
         </Link> : <Link className="surface review-card review-link" href={`${embedded ? officerReviewsUrl + '&tab=publication&' : '/system?'}review=${row.id_yeu_cau_duyet}`}>
-          <div className="review-card-title"><h2>{titleWithDates(row.name, row.startAt, row.endAt)}</h2><span className="status-label review-status" data-status={row.trang_thai}>{labels[row.trang_thai]}</span></div>
+          <div className="review-card-title"><h2>{titleWithDates(row.name, row.startAt, row.endAt)}</h2>{row.external && <span>Hoạt động bên ngoài</span>}<span className="status-label review-status" data-status={row.trang_thai}>{labels[row.trang_thai]}</span></div>
           <ReviewSubmission attempt={row.lan_gui} sentAt={row.thoi_gian_gui} />
         </Link>}
       </li>)}
@@ -210,9 +209,9 @@ export function ActivityReviews({ reviewId, officer, historyOnly = false, activi
         officer && tab === 'publication' ? 'Chưa có hồ sơ chờ duyệt công bố.' : 'Chưa có hồ sơ xét duyệt.'}</p></div>
         : !error && <p role="status">Đang tải hồ sơ…</p>}
     </> : <>
-      {item ? <section className="surface review-card review-detail">
+      {item ? <section className="review-detail review-workbench">
         <div className="activity-detail-section-heading">
-          <h2>{item.name}</h2>
+          <h2>{item.name}</h2>{item.external && <p className="field-hint">Hoạt động bên ngoài</p>}
           <button type="button" className="text-button status-label review-status review-attempt-trigger" data-status={item.trang_thai}
             aria-haspopup="dialog" onClick={() => {
               setAttempts(undefined);
@@ -234,6 +233,9 @@ export function ActivityReviews({ reviewId, officer, historyOnly = false, activi
               <time className="field-hint" dateTime={row.thoi_gian_gui}>{date.format(new Date(row.thoi_gian_gui))}</time>
             </li>)}</ul> : <p>Chưa có hồ sơ xét duyệt.</p> : <p role="status">Đang tải lịch sử xét duyệt…</p>}
         </dialog>
+        <div className="review-content-grid">
+        <section className="review-overview surface">
+        <h3>Nội dung hồ sơ</h3>
         {item.description && <p className="review-description">{item.description}</p>}
         <dl className="activity-facts review-facts">
           <div><dt>Phạm vi</dt><dd>{item.audience || labels[item.scope]}</dd></div>
@@ -244,11 +246,17 @@ export function ActivityReviews({ reviewId, officer, historyOnly = false, activi
           <div><dt>Giới hạn đăng ký</dt><dd>{item.capacity ?? 'Không giới hạn'}</dd></div>
         </dl>
         {item.ly_do_tu_choi && <div className="review-decision"><h3>Lý do từ chối</h3><p className="review-description">{item.ly_do_tu_choi}</p></div>}
+        </section>
+        <aside className="review-support">
+        <section className="review-document-panel surface">
+        <h3>Tài liệu đính kèm</h3>
         <ul className="review-documents" aria-label="Tệp đính kèm">
           <ReviewDocument label="Kế hoạch hoạt động" name={item.planName} url={`${endpoint}/${reviewId}/documents/plan`} />
           <ReviewDocument label="Công văn" name={item.letterName} url={`${endpoint}/${reviewId}/documents/letter`} />
         </ul>
+        </section>
         {officer && !historyOnly && item.trang_thai === 'pending' && <div className="review-decision">
+          <h3>Quyết định xét duyệt</h3>
           <div className="activity-card-actions">
             <button className="button button-primary" type="button" disabled={saving} onClick={() => void decide('approved')}>Duyệt</button>
             <button className="button button-outline" type="button" aria-haspopup="dialog" disabled={saving} onClick={() => {
@@ -274,6 +282,8 @@ export function ActivityReviews({ reviewId, officer, historyOnly = false, activi
           </dialog>
         </div>}
         {!officer && item.activityStatus === 'draft' && <Link href={`/system?view=activities&editor=${item.id_hoat_dong}`}>Mở hoạt động</Link>}
+        </aside>
+        </div>
       </section> : !error && <p role="status">Đang tải hồ sơ…</p>}
     </>}
   </div>;

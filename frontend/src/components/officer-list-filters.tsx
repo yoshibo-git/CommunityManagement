@@ -1,10 +1,11 @@
 import { SelectField } from './select-field';
 
-export function OfficerListFilters({ search, placeholder, onSearch, filterLabel, filter, options, onFilter }: {
+export function OfficerListFilters({ search, placeholder, onSearch, filterLabel, filter, options, onFilter, children }: {
+  children?: React.ReactNode;
   search: string; placeholder: string; onSearch: (value: string) => void;
   filterLabel: string; filter: string; options: { value: string; label: string }[]; onFilter: (value: string) => void;
 }) {
-  return <div className="workspace-toolbar staff-activity-filters">
+  return <div className="activity-results-filters" role="search">
     <label className="field">Tìm kiếm
       <input type="search" value={search} onChange={(event) => onSearch(event.target.value)} placeholder={placeholder} />
     </label>
@@ -14,5 +15,6 @@ export function OfficerListFilters({ search, placeholder, onSearch, filterLabel,
         {options.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
       </SelectField>
     </label>
+    {children}
   </div>;
 }

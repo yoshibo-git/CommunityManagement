@@ -26,10 +26,11 @@ test('faculty review retains the matching faculty rule', () => {
   const actor = { ...official, vai_tro: { ten_vai_tro: 'can_bo_khoa' }, loai_nguoi_dung: 'pho_khoa', id_khoa: 'A' };
   assert.equal(canReviewActivity(actor, { pham_vi: 'khoa', id_khoa: 'A' }), true);
   assert.equal(canReviewActivity(actor, { pham_vi: 'khoa', id_khoa: 'B' }), false);
-  assert.equal(canReviewActivity(actor, { pham_vi: 'khoa_hoc', id_khoa: 'A' }), true);
+  assert.equal(canReviewActivity(actor, { pham_vi: 'khoa_hoc', id_khoa: 'A' }), false);
   assert.equal(canReviewActivity(actor, { pham_vi: 'khoa_hoc', id_khoa: 'B' }), false);
   assert.equal(canReviewActivity(actor, { pham_vi: 'khoa_hoc', id_khoa: null }), false);
-  assert.equal(canReviewActivity(official, { pham_vi: 'khoa_hoc', id_khoa: 'A' }), false);
+  assert.equal(canReviewActivity(official, { pham_vi: 'khoa_hoc', id_khoa: 'A' }), true);
+  assert.equal(canReviewActivity(official, { pham_vi: null, id_khoa: null }), false);
   assert.equal(canFinalizeActivity(official, { pham_vi: 'khoa_hoc', id_khoa: 'A' }), true);
 });
 

@@ -36,11 +36,12 @@ class DraftPayload implements NestInterceptor {
 class DraftAssignmentDto {
   @IsString() @Matches(/\S/) @MaxLength(255) name!: string;
   @IsInt() @Min(1) @Max(4294967295) userId!: number;
-  @IsIn(['leader', 'member']) type!: 'leader' | 'member';
+  @IsIn(['leader', 'member', 'logistics']) type!: 'leader' | 'member' | 'logistics';
   @IsOptional() @IsString() @MaxLength(2000) description?: string | null;
 }
 
 export class DraftDto {
+  @IsOptional() @IsInt() @Min(1) @Max(4294967295) proposalId?: number;
   @IsOptional() @IsBoolean() submitReview?: boolean;
   @IsOptional() @IsUUID('4') submissionId?: string;
   @IsOptional() @IsBoolean() removeLetter?: boolean;
@@ -59,7 +60,7 @@ export class DraftDto {
   @ValidateIf((_object, value: unknown) => value !== undefined) @IsBoolean() saveAssignments?: boolean;
   @ValidateIf((_object, value: unknown) => value !== undefined) @IsBoolean() removeImage?: boolean;
   @ValidateIf((_object, value: unknown) => value !== undefined)
-  @IsArray() @IsIn(['leader', 'member'], { each: true }) assignmentTypes?: ('leader' | 'member')[];
+  @IsArray() @IsIn(['leader', 'member', 'logistics'], { each: true }) assignmentTypes?: ('leader' | 'member' | 'logistics')[];
   @Transform(({ value }: { value: unknown }) => typeof value === 'string' ? value.trim() : value)
   @IsString() @MinLength(1) @MaxLength(255) name!: string;
   @IsOptional() @IsString() @MaxLength(10000) description?: string | null;
@@ -81,6 +82,7 @@ class AssigneeQuery {
   @IsOptional() @IsIn(['staff', 'leader']) role?: 'staff' | 'leader';
 }
 class CancelActivityDto { @IsString() @Matches(/\S/) @MaxLength(1000) reason!: string; }
+class WithdrawReviewDto { @IsInt() @Min(1) @Max(4294967295) reviewId!: number; }
 class ReviewDecisionDto {
   @IsIn(['approved', 'rejected']) decision!: 'approved' | 'rejected';
   @IsOptional() @IsString() @MaxLength(1000) reason?: string;
@@ -150,6 +152,11 @@ export class ActivitiesController {
   update(@Req() request: AuthRequest, @Param('id', ParseIntPipe) id: number, @Body() body: UpdateDraftDto, @UploadedFiles() files?: DraftFiles) {
     return this.activities.save(request.principal, body, id, body.revision, files?.image?.[0], files?.plan?.[0], files?.letter?.[0]);
   }
+  @Post(':id/withdraw-review') @UseGuards(SessionGuard)
+  withdrawReview(@Req() request: AuthRequest, @Param('id', ParseIntPipe) id: number, @Body() body: WithdrawReviewDto) {
+    this.auth.assertOrigin(request);
+    return this.activities.withdrawReview(request.principal, id, body.reviewId);
+  }
   @Post(':id/cancel') @UseGuards(SessionGuard)
   cancel(@Req() request: AuthRequest, @Param('id', ParseIntPipe) id: number, @Body() body: CancelActivityDto) {
     this.auth.assertOrigin(request);
@@ -188,9 +195,10 @@ export class ActivitiesController {
 
   @Post(':id/tasks/:taskId/complete') @UseGuards(SessionGuard) @UseInterceptors(taskEvidenceUpload)
   completeTask(@Req() request: AuthRequest, @Param('id', ParseIntPipe) id: number, @Param('taskId', ParseIntPipe) taskId: number,
-    @UploadedFiles() files?: { evidence?: ActivityImageUpload[] }) {
+    @Body('action') action?: string, @UploadedFiles() files?: { evidence?: ActivityImageUpload[] }) {
     this.auth.assertOrigin(request, isMultipart(request) ? 'multipart/form-data' : 'application/json');
-    return this.activities.completeTask(request.principal, id, taskId, files?.evidence?.[0]);
+    if (action !== undefined && (action !== 'approve' || isMultipart(request))) throw new BadRequestException();
+    return this.activities.completeTask(request.principal, id, taskId, files?.evidence?.[0], action === 'approve');
   }
   @Delete(':id') @UseGuards(SessionGuard)
   remove(@Req() request: AuthRequest, @Param('id', ParseIntPipe) id: number) {

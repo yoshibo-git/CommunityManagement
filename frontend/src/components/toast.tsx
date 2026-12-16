@@ -28,7 +28,10 @@ function ToastItem({ toast, dismiss }: { toast: Toast; dismiss: (id: number) => 
 
   return <li className={`toast toast-${kind}${closing ? ' toast-closing' : ''}`}>
     <Icon name={icon} />
-    <span>{message}</span>
+    <div className="toast-content">
+      <strong aria-hidden="true">{label}</strong>
+      <span>{message}</span>
+    </div>
     <button type="button" aria-label={`Đóng thông báo ${label.toLowerCase()}: ${message}`} onClick={() => setClosing(true)}><Icon name="close" /></button>
   </li>;
 }

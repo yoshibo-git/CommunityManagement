@@ -330,7 +330,7 @@ export class AttendanceService {
     if (!activity) throw new NotFoundException();
     const detail = activity.chi_tiet_hoat_dong;
     const now = Date.now();
-    const draft = activity.trang_thai === 'draft';
+    const draft = ['draft', 'pending_approve'].includes(activity.trang_thai);
     const upcoming = ['published', 'pending'].includes(activity.trang_thai);
     if ((draft || upcoming) && activity.id_nguoi_tao !== user.id) throw new ForbiddenException();
     const lateCheckout = detail && activity.trang_thai === 'pending_completed' && type === 'check_out' &&

@@ -11,10 +11,11 @@ const readEvent = 'community:notification-read';
 const notificationDate = new Intl.DateTimeFormat('vi-VN', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Asia/Ho_Chi_Minh' });
 
 function notificationHref(item: WorkspaceData['notifications'][number], role: WorkspaceData['user']['role']) {
+  if (isStudentRole(role) && (item.type === 'NOTI-04' || item.type === 'NOTI-05')) return '/system?view=evidence';
   const activity = item.activityId ? `/system?view=activities&activity=${item.activityId}` : undefined;
-  if (item.reviewId) {
+  if (item.reviewId && item.type !== 'NOTI-03') {
     if (isOfficerRole(role)) return `/system?review=${item.reviewId}`;
-    if (role === 'staff') return activity;
+    if (role === 'staff') return `/system?review=${item.reviewId}`;
   }
   if (item.type === 'NOTI-03' && item.activityId) {
     if (isOfficerRole(role)) return `${officerWorkspaceUrl}&section=tasks&tab=mine&taskActivity=${item.activityId}`;
@@ -90,18 +91,27 @@ export function NotificationBell({ onNavigate }: { onNavigate: () => void }) {
     {open && <section className="notification-panel" aria-label="Thông báo">
       <div className="notification-panel-heading">
         <h2>Thông báo</h2>
+        {!loading && !error && unread > 0 && <span role="status">{unread} chưa đọc</span>}
       </div>
       {loading ? <p role="status">Đang tải thông báo…</p> : error ? <p role="alert">Không thể tải thông báo. Vui lòng tải lại trang.</p> : items.length ? <ul>{items.map((item) => {
         const href = notificationHref(item, user.role);
-        const content = <><strong>{item.title}</strong><span className="notification-content">{item.content}</span>
-          <time dateTime={item.createdAt}>{notificationDate.format(new Date(item.createdAt))}</time></>;
+        const icon = item.type === 'NOTI-03' ? 'check' : item.reviewId ? 'document' : item.activityId ? 'calendar' : 'bell';
+        const content = <>
+          <span className="notification-symbol" data-icon={icon}><Icon name={icon} /></span>
+          <span className="notification-copy">
+            <strong>{item.title}</strong>
+            <span>{item.content}</span>
+            <time dateTime={item.createdAt}>{notificationDate.format(new Date(item.createdAt))}</time>
+          </span>
+          {!item.read && <span className="notification-dot" role="img" aria-label="Chưa đọc" />}
+        </>;
         return <li key={item.id} data-read={item.read}>{href ? <Link className="notification-link" href={href} prefetch={false} onClick={() => {
           void markRead(item);
           setOpen(false);
           onNavigate();
-        }}>{content}</Link> : item.read ? content : <button type="button" className="notification-link notification-read-button"
+        }}>{content}</Link> : item.read ? <div className="notification-link">{content}</div> : <button type="button" className="notification-link"
           onClick={() => void markRead(item)}>{content}</button>}</li>;
-      })}</ul> : <p>Chưa có thông báo.</p>}
+      })}</ul> : <p><Icon name="bell" />Chưa có thông báo.</p>}
     </section>}
   </div>;
 }
