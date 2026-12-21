@@ -29,7 +29,7 @@ export function SiteHeader({ initialTheme }: { initialTheme: Theme }) {
   ));
   const actions = <>
     {!user && status === 'ready' && <Link href="/proposals" className="button button-outline" aria-current={pathname === '/proposals' ? 'page' : undefined} onClick={() => dialog.current?.close()}>Đề xuất hoạt động</Link>}
-    {user ? <div className="signed-in-actions"><NotificationBell key={user.id} onNavigate={() => dialog.current?.close()} /><DashboardLink name={user.name} onNavigate={() => dialog.current?.close()} /></div> : status === 'ready' && <Link href="/login" className="button button-primary" aria-current={pathname === '/login' ? 'page' : undefined} onClick={() => dialog.current?.close()}>Đăng nhập</Link>}
+    {user ? <div className="signed-in-actions"><NotificationBell key={user.id} onNavigate={() => dialog.current?.close()} /><DashboardLink user={user} onNavigate={() => dialog.current?.close()} /></div> : status === 'ready' && <Link href="/login" className="button button-primary" aria-current={pathname === '/login' ? 'page' : undefined} onClick={() => dialog.current?.close()}>Đăng nhập</Link>}
   </>;
 
   return <>
@@ -53,7 +53,7 @@ export function SiteHeader({ initialTheme }: { initialTheme: Theme }) {
           <button className="icon-button" type="button" aria-label="Đóng menu" onClick={() => dialog.current?.close()}><Icon name="close" /></button>
         </div>
         {user ? <nav aria-label="Điều hướng di động">
-          <DashboardLink name={user.name} onNavigate={() => dialog.current?.close()} />
+          <DashboardLink user={user} onNavigate={() => dialog.current?.close()} />
           <NotificationBell key={user.id} onNavigate={() => dialog.current?.close()} />
         </nav> : <>
           <nav aria-label="Điều hướng di động">{links}</nav>

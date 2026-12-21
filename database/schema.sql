@@ -128,6 +128,8 @@ CREATE TABLE IF NOT EXISTS don_vi_ben_ngoai (
 CREATE TABLE IF NOT EXISTS de_xuat_hoat_dong (
     id_de_xuat INT UNSIGNED NOT NULL AUTO_INCREMENT,
     id_don_vi INT UNSIGNED NOT NULL,
+    tep_ke_hoach VARCHAR(500) NULL,
+    ma_gui VARCHAR(36) NULL,
     ben_lien_he VARCHAR(150) NULL,
     email_lien_he VARCHAR(150) NULL,
     so_dien_thoai VARCHAR(20) NULL,
@@ -139,6 +141,7 @@ CREATE TABLE IF NOT EXISTS de_xuat_hoat_dong (
     id_nguoi_duyet INT UNSIGNED NULL,
     ly_do_tu_choi TEXT NULL,
     PRIMARY KEY (id_de_xuat),
+    UNIQUE KEY uq_de_xuat_ma_gui (ma_gui),
     KEY idx_de_xuat_don_vi (id_don_vi),
     KEY idx_de_xuat_nguoi_duyet (id_nguoi_duyet),
     CONSTRAINT fk_de_xuat_don_vi

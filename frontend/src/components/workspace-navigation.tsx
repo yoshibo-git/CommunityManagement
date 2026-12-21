@@ -6,7 +6,7 @@ import { useSearchParams } from 'next/navigation';
 import type { ComponentProps } from 'react';
 import { Icon } from './icon';
 import { LogoutButton } from './auth-context';
-import { canAccessDepartmentReviewHistory, isOfficerRole, isStudentRole, isReviewOfficer, officerReviewsUrl, officerWorkspaceUrl, type WorkspaceData } from '@/lib/workspace';
+import { canAccessDepartmentReviewHistory, isOfficerRole, isStudentRole, officerReviewsUrl, officerWorkspaceUrl, type WorkspaceData } from '@/lib/workspace';
 
 type User = WorkspaceData['user'];
 type Item = { label: string; href: string; icon: ComponentProps<typeof Icon>['name']; active: boolean };
@@ -22,9 +22,8 @@ function useDestinations(user: User) {
   const sections: Item[] = [];
   if (user.role === 'admin') {
     const category = query.get('category');
-    sections.push(item('Tài khoản', 'accounts', 'people', !overview && category !== 'faculties' && category !== 'points'),
-      { label: 'Khoa và phòng ban', href: '/system?view=accounts&category=faculties', icon: 'shield', active: view === 'accounts' && category === 'faculties' },
-      { label: 'Điểm hoạt động', href: '/system?view=accounts&category=points', icon: 'chart', active: view === 'accounts' && category === 'points' });
+    sections.push(item('Tài khoản', 'accounts', 'people', !overview && category !== 'faculties'),
+      { label: 'Khoa và phòng ban', href: '/system?view=accounts&category=faculties', icon: 'shield', active: view === 'accounts' && category === 'faculties' });
   } else if (isOfficerRole(user.role)) {
     const tasks = officerSection === 'tasks' || view === 'tasks';
     const reviews = review || officerSection === 'reviews' || view === 'reviews';
@@ -33,13 +32,11 @@ function useDestinations(user: User) {
       const value = query.get(key);
       if (value) activityFilters.set(key, value);
     }
+    const historyOnly = canAccessDepartmentReviewHistory(user) && ['truong_phong', 'pho_phong'].includes(user.type ?? '');
     sections.push(
-      { label: 'Danh sách hoạt động', href: `${officerWorkspaceUrl}&section=activities${activityFilters.size ? `&${activityFilters}` : ''}`, icon: 'calendar', active: !tasks && !reviews && !overview && view !== 'profile' },
-      { label: 'Nhiệm vụ hoạt động', href: `${officerWorkspaceUrl}&section=tasks&tab=mine`, icon: 'check', active: tasks && !reviews });
-    if (isReviewOfficer(user)) sections.push({ label: 'Xét duyệt', href: officerReviewsUrl, icon: 'shield', active: reviews && query.get('tab') !== 'history' });
-    if (isReviewOfficer(user) || (canAccessDepartmentReviewHistory(user) && ['truong_phong', 'pho_phong'].includes(user.type ?? ''))) {
-      sections.push({ label: 'Lịch sử xét duyệt', href: `${officerReviewsUrl}&tab=history`, icon: 'document', active: reviews && (query.get('tab') === 'history' || !isReviewOfficer(user)) });
-    }
+      { label: 'Xét duyệt', href: historyOnly ? `${officerReviewsUrl}&tab=history` : officerReviewsUrl, icon: 'shield', active: reviews },
+      { label: 'Nhiệm vụ hoạt động', href: `${officerWorkspaceUrl}&section=tasks&tab=mine`, icon: 'check', active: tasks && !reviews },
+      { label: 'Danh sách hoạt động', href: `${officerWorkspaceUrl}&section=activities${activityFilters.size ? `&${activityFilters}` : ''}`, icon: 'calendar', active: !tasks && !reviews && !overview && view !== 'profile' });
   } else if (user.role === 'staff') {
     sections.push(item('Quản lý hoạt động', 'activities', 'calendar',
       review || view === 'reviews' || ((view === 'activities' || view === null) && !query.has('proposal'))),
@@ -51,7 +48,7 @@ function useDestinations(user: User) {
       item('Nhiệm vụ hoạt động', 'tasks', 'document'),
       item('Minh chứng bên ngoài', 'evidence', 'upload'));
   }
-  const group = user.role === 'admin' ? 'Danh mục' : isOfficerRole(user.role) ? 'Công việc chuyên môn' : user.role === 'staff' ? 'Tổ chức hoạt động' : null;
+  const group = user.role === 'admin' ? 'Danh mục' : user.role === 'staff' ? 'Tổ chức hoạt động' : null;
   return {
     group, sections, home: item('Tổng quan', 'overview', 'dashboard', overview),
     profile: user.role === 'admin' ? null : item('Hồ sơ cá nhân', 'profile', 'user'),
@@ -69,7 +66,7 @@ export function WorkspaceNavigation({ user, onNavigate }: { user: User; onNaviga
     </Link>;
   }
   return <div className={styles.links}><nav aria-label="Điều hướng workspace">
-    {renderLink(home)}
+    {user.role !== 'admin' && renderLink(home)}
     {group && <p>{group}</p>}
     <div>{sections.slice(0, split < 0 ? undefined : split).map(renderLink)}</div>
     {split >= 0 && <>

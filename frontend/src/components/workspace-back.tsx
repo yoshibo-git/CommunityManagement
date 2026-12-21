@@ -13,7 +13,7 @@ export function WorkspaceBack({ role }: { role: WorkspaceData['user']['role'] })
   const query = useSearchParams();
   const view = query.get('view');
   const editor = query.get('editor');
-  const createAccount = view === 'accounts' && query.get('action') === 'create';
+  const createAccount = role === 'admin' && (!view || view === 'accounts') && query.get('action') === 'create';
   const child = createAccount || editor || query.has('activity') || query.has('review');
   // Keep only the parent within this mounted workspace. Never retain a QR link.
   const [parent, setParent] = useState('');
@@ -47,7 +47,8 @@ export function WorkspaceBack({ role }: { role: WorkspaceData['user']['role'] })
   }
 
   const creatingActivity = role === 'staff' && editor === 'new';
-  if (creatingActivity || (query.has('activity') && !editor && !query.has('review') && !createAccount &&
+  const reviewDetail = isOfficerRole(role) && query.has('review');
+  if (reviewDetail || creatingActivity || createAccount || (query.has('activity') && !editor && !query.has('review') &&
     (['activities', 'published', 'attendance'].includes(view ?? '') ||
       (view === 'officer' && !['tasks', 'reviews'].includes(query.get('section') ?? ''))))) {
     return <PageHeader cover>
@@ -55,7 +56,8 @@ export function WorkspaceBack({ role }: { role: WorkspaceData['user']['role'] })
         <Link href={destination()} prefetch={false} aria-label="Quay lại" title="Quay lại">
           <Icon name="chevronDown" />
         </Link>
-        {creatingActivity ? <h1 id="create-activity-title" tabIndex={-1}>Tạo hoạt động</h1> : <h1>Chi tiết hoạt động</h1>}
+        {creatingActivity ? <h1 id="create-activity-title" tabIndex={-1}>Tạo hoạt động</h1>
+          : <h1>{createAccount ? 'Tạo tài khoản' : reviewDetail ? 'Chi tiết xét duyệt' : 'Chi tiết hoạt động'}</h1>}
       </div>
     </PageHeader>;
   }

@@ -9,13 +9,7 @@ import { ActivityDocumentField, type ActivityDocument } from './activity-documen
 import styles from './workspace.module.css';
 import { displayDate } from '@/lib/officer-activities';
 
-export const taskTypes: Record<string, string> = { leader: 'Chủ toạ', member: 'Thành viên', logistics: 'Hậu cần' };
-export function taskStatus(status?: string) {
-  if (status === 'overdue') return 'Quá hạn';
-  if (status === 'completed') return 'Hoàn thành';
-  if (status === 'pending_review') return 'Chờ xác nhận';
-  return 'Chưa hoàn thành';
-}
+import { taskStatus, taskTypes } from '@/lib/workspace';
 
 export function TaskCompletion({ activityId, activityTitle, taskId, name, status, enabled = true, description, type, assignee, startAt, endAt, deadlineAt, card, proxy, review, nameTrigger }: {
   nameTrigger?: boolean;

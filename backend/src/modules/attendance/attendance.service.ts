@@ -290,11 +290,13 @@ export class AttendanceService {
     if (!Number.isSafeInteger(id) || id < 1 || id > 4294967295) throw new BadRequestException();
 
     const officer = await this.prisma.nguoi_dung.findUnique({ where: { id_nguoi_dung: user.id }, include: { vai_tro: true } });
+    if (!officer || officer.trang_thai !== 'active' || officer.vai_tro.ten_vai_tro !== user.role) throw new ForbiddenException();
     const { activity, revision, sessions } = await this.reviewSnapshot(this.prisma, id);
-    if (!officer || officer.trang_thai !== 'active' || (user.role === 'staff'
-      ? officer.vai_tro.ten_vai_tro !== 'staff' || activity.id_nguoi_tao !== user.id
-      : !canFinalizeActivity(officer, activity))) throw new ForbiddenException();
-    const editable = user.role === 'staff' && sessions.length > 0;
+    const owner = user.role === 'staff' && activity.id_nguoi_tao === user.id;
+    if (activity.pham_vi !== 'toan_truong' && !owner && !canFinalizeActivity(officer, activity)) {
+      throw new ForbiddenException();
+    }
+    const editable = owner && sessions.length > 0;
     return {
       ...(editable && { revision, availableTypes: sessions.map(session => session.loai_diem_danh) }),
       items: activity.dang_ky_hoat_dong.map(row => ({

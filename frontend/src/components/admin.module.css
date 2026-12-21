@@ -1,0 +1,77 @@
+.directory { container-type:inline-size; min-width:0; overflow-wrap:anywhere }
+.directory :global(.account-directory) { display:grid; gap:18px; grid-template-columns:minmax(0,1fr) }
+.toolbar,.actions { display:flex; align-items:center; flex-wrap:wrap; gap:12px }
+.toolbar { justify-content:space-between }
+.actions :global(.button) { border-radius:24px; padding-inline:20px; min-height:44px }
+.directory :global(.record-search) { margin:0; width:100%; max-width:440px }
+.directory .actions :global(.record-search) { width:310px; flex:1 1 260px }
+.directory :global(.record-search) input { border:1px solid var(--line); border-radius:24px }
+.directory :global(.accounts-toolbar) {
+  display:grid; grid-template-columns:minmax(0,1.6fr) repeat(3,minmax(0,1fr));
+  margin:0; gap:14px; align-items:end; width:100%;
+}
+.directory :global(.workspace-table),.directory :global(.activity-detail),.directory dialog {
+  border:1px solid var(--line); border-radius:18px; background:var(--surface); color:var(--ink);
+}
+.directory :global(.workspace-table) { box-shadow:0 3px 10px rgb(20 40 75 / 4%) }
+.directory table caption { font-size:.9rem; font-weight:500; color:var(--muted); padding:16px 20px }
+.directory thead th { color:var(--ink); background:var(--tint); font-weight:650; font-size:.88rem }
+.directory tbody th { background:transparent }
+.directory tbody tr:last-child > * { border-bottom:0 }
+.directory tbody :global(.text-button) { padding:0 6px; color:var(--accent); text-decoration:none; text-align:left }
+.directory tbody :global(.text-button):hover { text-decoration:underline }
+.directory tbody :global(.admin-table-action) { color:var(--color-danger) }
+.directory tbody :global(.admin-table-action):hover,
+.directory tbody tr:has(:global(.admin-table-action):hover) { background:transparent }
+.directory tbody [data-unlock=true] { color:var(--positive) }
+.directory span:global(.status-label)[data-status] {
+  background:transparent; border-radius:0; padding:0; white-space:normal;
+}
+.directory :global(.status-label):is([data-status=pending_activation],[data-status=pending_faceio]) {
+  color:var(--waiting-text);
+}
+.directory :global(.account-create-grid) { gap:20px; align-items:start }
+.directory :global(.activity-detail) { padding:clamp(16px,2cqi,28px); gap:22px }
+.directory :global(.activity-detail-section-heading),.directory dialog > h2 {
+  margin:0; padding-bottom:16px; border-bottom:1px solid var(--line);
+}
+.directory :global(.activity-detail-section-heading) h2 { margin:0; font-size:1.16rem }
+.directory :global(.activity-plan-upload) { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; padding:14px; border:1px dashed var(--line); border-radius:12px; background:var(--tint) }
+.directory :global(.activity-plan-upload) input { grid-column:1/-1 }
+.directory :global(.activity-plan-upload) button { padding-inline:4px; white-space:normal }
+.directory :global(.account-create-grid) > section > :global(.activity-detail-section-heading) { min-height:62px }
+.directory :global(.account-form-grid) { gap:16px }
+.directory :global(.account-detail-grid) { margin-block:20px; gap:20px }
+.directory :global(.face-guide-actions) { display:flex; gap:12px; border-top:1px solid var(--line); padding-top:16px }
+.directory :global(.face-guide-actions) button { flex:1 }
+.directory :global(.department-grid) > :global(.face-guide-actions) {
+  grid-column:1/-1; display:grid; grid-template-columns:subgrid; column-gap:normal;
+}
+.directory :global(.department-grid) > :global(.face-guide-actions) button { grid-column:-2/-1; width:100% }
+.directory dialog { padding:clamp(18px,3cqi,32px) }
+.directory dialog > h2 { margin-bottom:20px; padding-right:40px; font-size:1.25rem }
+@container (max-width:1000px) {
+  .directory :global(.account-create-grid) { grid-template-columns:minmax(0,1fr) }
+  .directory :global(.accounts-toolbar) { grid-template-columns:repeat(2,minmax(0,1fr)) }
+}
+@container (max-width:720px) {
+  .toolbar > div { width:100% }
+  .toolbar :is(button,a) { flex:1 1 auto; justify-content:center }
+  .actions :global(.record-search) { max-width:none }
+  .directory :global(.department-table) table { display:block }
+  .directory :global(.department-table) thead { position:absolute; clip-path:inset(50%); width:1px; height:1px; overflow:hidden }
+  .directory :global(.department-table) :is(caption,tbody) { display:block }
+  .directory :global(.department-table) tr { display:grid; padding:12px 16px; border-top:1px solid var(--line) }
+  .directory :global(.department-table) :is(td,th) { border:0; padding:4px 0; max-width:none; overflow-wrap:anywhere }
+  .directory :global(.department-table) td:nth-child(2) { font-weight:650 }
+  .directory :global(.department-table) td:nth-child(3)::before { content:'Trưởng đơn vị · '; color:var(--muted) }
+  .directory :global(.department-table) td:nth-child(4)::before { content:'Phó đơn vị · '; color:var(--muted) }
+}
+@container (max-width:520px) {
+  .toolbar > [role=group] { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)) }
+  .toolbar > [role=group] button { white-space:normal; text-align:center; padding:6px }
+  .directory :global(.accounts-table) tbody td:nth-child(2) { font-weight:650; font-size:1rem }
+  .directory :global(.accounts-table) caption { border-bottom:1px solid var(--line) }
+  .directory :is(:global(.accounts-toolbar),:global(.account-form-grid),:global(.department-grid)) { grid-template-columns:minmax(0,1fr) }
+  .actions > * { width:100% }
+}

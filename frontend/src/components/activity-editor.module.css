@@ -1,6 +1,23 @@
 .editor {
   --panel-gap: clamp(16px, 2vw, 24px);
 }
+.leaveDialog { box-shadow: var(--shadow) }
+.leaveDialog > p { margin: 8px 0 12px; color: var(--muted); line-height: 1.5 }
+.leaveActions {
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.leaveActions button {
+  min-height: 48px;
+  padding-inline: 8px;
+  color: white;
+  background: #234ec7;
+  text-wrap: balance;
+}
+.leaveActions button:last-child { background: #bd2735 }
 .heading, .toolbar, .panelTitle, .actions, .editor :global(.assignment-row-heading) {
   display: flex;
   flex-wrap: wrap;

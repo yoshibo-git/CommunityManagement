@@ -34,6 +34,32 @@ test('faculty review retains the matching faculty rule', () => {
   assert.equal(canFinalizeActivity(official, { pham_vi: 'khoa_hoc', id_khoa: 'A' }), true);
 });
 
+test('unit overview includes linked approvals by either reviewer, never pending or unrelated history', async () => {
+  for (const [role, position, scope] of [
+    ['can_bo_khoa', 'truong_khoa', 'khoa'], ['can_bo_khoa', 'pho_khoa', 'khoa'],
+    ['can_bo_chuc_nang', 'truong_phong', 'toan_truong'], ['can_bo_chuc_nang', 'pho_phong', 'khoa_hoc'],
+  ]) {
+    const actor = { ...official, vai_tro: { ten_vai_tro: role }, loai_nguoi_dung: position, id_khoa: 'A' };
+    const row = {
+      trang_thai: 'approved', hoat_dong: { trang_thai: 'completed' },
+      anh_chup_ho_so: { row: { pham_vi: scope, ten_hoat_dong: 'A' }, savedDetail: { dia_diem: 'B' } },
+    };
+    const service = new ActivitiesService({
+      nguoi_dung: { findUnique: async () => actor },
+      yeu_cau_duyet_hoat_dong: { findMany: async ({ where, select }) => {
+        assert.ok(select.hoat_dong.select.trang_thai);
+        assert.equal(where.OR[1].OR[1].thong_bao.some.nguoi_nhan_thong_bao.some.id_nguoi_dung, 7);
+        return [row, { ...row, trang_thai: 'pending' }, { ...row, trang_thai: 'rejected' },
+          { ...row, anh_chup_ho_so: { row: { pham_vi: scope === 'khoa' ? 'khoa_hoc' : 'khoa' } } }];
+      } },
+    });
+    const [approved, ...others] = await service.reviews({ id: 7, role });
+    assert.deepEqual(approved.approvedActivity, { status: 'completed', location: 'B' });
+    assert.ok(others.every(item => !item.approvedActivity));
+    assert.ok(!('hoat_dong' in approved) && !('anh_chup_ho_so' in approved));
+  }
+});
+
 test('former department reviewer may only read the linked completed review', async () => {
   const principal = { id: 2, role: 'can_bo_chuc_nang' };
   const review = {

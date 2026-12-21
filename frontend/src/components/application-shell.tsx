@@ -35,7 +35,7 @@ export function ApplicationShell({ user, theme, children }: {
         {brand}
         <div className="signed-in-actions">
           <NotificationBell key={user.id} onNavigate={close} />
-          <DashboardLink name={user.name} />
+          <DashboardLink user={user} />
         </div>
         <ThemeMenu initialTheme={theme} />
     </header>

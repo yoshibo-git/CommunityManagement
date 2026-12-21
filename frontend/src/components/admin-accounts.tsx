@@ -1,10 +1,12 @@
 'use client';
 
+import styles from './workspace.module.css';
+import admin from './admin.module.css';
+
+import { Icon } from './icon';
 import { DialogCloseButton } from './dialog-close-button';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useRecordSearch } from './record-search';
-import { ActivityDisclosure } from './activity-row';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { SelectField } from './select-field';
@@ -12,7 +14,6 @@ import { useToast } from './toast';
 import { AccountImport, type ImportRow } from './account-import';
 import { AdminActionDialog } from './admin-action-dialog';
 import { AdminDepartments } from './admin-departments';
-import type { SystemActivity } from '@/lib/workspace';
 
 const roles: Record<string, string> = { user: 'Người dùng', sinh_vien: 'Sinh viên', staff: 'Quản lý', can_bo_chuc_nang: 'Cán bộ chức năng', can_bo_khoa: 'Cán bộ khoa', admin: 'Quản trị viên' };
 const creatableRoles = ['sinh_vien', 'staff', 'can_bo_chuc_nang', 'can_bo_khoa'] as const;
@@ -61,14 +62,13 @@ async function fetchAccountPage(params: string, signal: AbortSignal) {
   return await response.json() as AccountPage;
 }
 
-export function AdminAccounts({ activities, creating = false }: { activities: SystemActivity[]; creating?: boolean }) {
+export function AdminAccounts({ creating = false }: { creating?: boolean }) {
   const router = useRouter();
   const currentCategory = useSearchParams().get('category');
-  const category = currentCategory === 'faculties' || currentCategory === 'points' ? currentCategory : 'accounts';
-  const pointSearch = useRecordSearch('Tìm tên hoạt động');
-  const pointRows = category === 'points' ? activities.filter(activity => pointSearch.matches(activity.name)) : [];
+  const category = currentCategory === 'faculties' ? currentCategory : 'accounts';
   const [accountRole, setAccountRole] = useState<(typeof accountTabs)[number]['role']>('sinh_vien');
   const [cohorts, setCohorts] = useState<{ id_khoa_hoc: number; ten_khoa_hoc: string }[]>([]);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [page, setPage] = useState(1);
   const [result, setResult] = useState<AccountPage | null>(null);
@@ -328,8 +328,7 @@ export function AdminAccounts({ activities, creating = false }: { activities: Sy
   const facultyPlaceholder = loadingFaculties ? 'Đang tải danh sách khoa…' : faculties?.length === 0 ? 'Chưa có dữ liệu khoa' : 'Chọn khoa';
   const facultyRetry = !faculties && !loadingFaculties && <button type="button" className="text-button" onClick={() => void loadFaculties()}>Tải lại danh sách khoa</button>;
 
-  if (creating) return <div className="container system-workspace account-creation">
-    <div className="workspace-heading"><h1>Tạo tài khoản</h1></div>
+  if (creating) return <div className={`container system-workspace account-creation ${admin.directory}`}>
     <div className="account-create-grid">
     <section className="surface activity-detail" aria-labelledby="account-management-title">
     <div className="activity-detail-section-heading"><h2 id="account-management-title">Quản lý tài khoản</h2></div>
@@ -382,12 +381,12 @@ export function AdminAccounts({ activities, creating = false }: { activities: Sy
     </div>
   </div>;
 
-  return <>
+  return <div className={admin.directory}>
     {category === 'accounts' && <section className="account-directory directory-workbench" aria-label="Quản lý tài khoản">
-    <div className="account-tab-toolbar">
-    <div className="account-tabs" role="group" aria-label="Nhóm tài khoản">
+    <div className={admin.toolbar}>
+    <div className={styles.activityTabs} role="group" aria-label="Nhóm tài khoản">
       {accountTabs.map(({ role, label }) => (
-        <button key={role} type="button" className="button button-outline" aria-pressed={accountRole === role} onClick={() => {
+        <button key={role} type="button" aria-pressed={accountRole === role} onClick={() => {
           if (accountRole === role) return;
           setAccountRole(role);
           const filters = new URLSearchParams(query);
@@ -397,9 +396,15 @@ export function AdminAccounts({ activities, creating = false }: { activities: Sy
         }}>{label}</button>
       ))}
     </div>
-    <Link className="button button-primary" href="/system?view=accounts&action=create">Tạo tài khoản</Link>
+    <div className={admin.actions}>
+      <button className={styles.filterToggle} type="button" aria-expanded={filtersOpen} aria-controls="account-filters"
+        onClick={() => setFiltersOpen(!filtersOpen)}>
+        <Icon name="search" />Tìm kiếm và bộ lọc{query && <span>Đang áp dụng</span>}<Icon name="chevronDown" />
+      </button>
+      <Link className="button button-primary" href="/system?view=accounts&action=create">Tạo tài khoản</Link>
     </div>
-    <div className="accounts-controls">
+    </div>
+    <div id="account-filters" hidden={!filtersOpen}>
     <form className="workspace-toolbar accounts-toolbar" role="search" onSubmit={(event) => event.preventDefault()} onChange={(event) => {
       const params = new URLSearchParams();
       for (const [field, value] of new FormData(event.currentTarget)) {
@@ -532,16 +537,5 @@ export function AdminAccounts({ activities, creating = false }: { activities: Sy
     </>}
 
     {category === 'faculties' && <AdminDepartments onChanged={loadFaculties} />}
-    {category === 'points' && (activities.length ? <>
-      {pointSearch.control}
-      <div className="surface workspace-table" role="region" aria-label="Điểm theo hoạt động" tabIndex={0}>
-        <table>
-          <caption>Điểm theo hoạt động · {pointRows.length} kết quả</caption>
-          <thead><tr><th scope="col">Hoạt động</th><th scope="col">Điểm hoạt động</th></tr></thead>
-          <tbody>{!pointRows.length && <tr><td colSpan={2}>Không tìm thấy hoạt động phù hợp.</td></tr>}
-          {pointRows.map((activity) => <tr key={activity.id}><td><ActivityDisclosure activity={activity} /></td><td>{activity.points}</td></tr>)}</tbody>
-        </table>
-      </div>
-    </> : <p>Chưa có hoạt động để tra cứu điểm.</p>)}
-  </>;
+  </div>;
 }

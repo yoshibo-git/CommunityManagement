@@ -1,3 +1,11 @@
+export const taskTypes: Record<string, string> = { leader: 'Chủ toạ', member: 'Thành viên', logistics: 'Hậu cần' };
+export function taskStatus(status?: string) {
+  if (status === 'overdue') return 'Quá hạn';
+  if (status === 'completed') return 'Hoàn thành';
+  if (status === 'pending_review') return 'Chờ xác nhận';
+  return 'Chưa hoàn thành';
+}
+
 export type SystemActivity = {
   scope?: string | null;
   imageUrl?: string | null;

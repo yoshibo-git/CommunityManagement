@@ -1,5 +1,8 @@
 'use client';
 
+import styles from './workspace.module.css';
+import admin from './admin.module.css';
+
 import { useRecordSearch } from './record-search';
 
 import { DialogCloseButton } from './dialog-close-button';
@@ -112,17 +115,20 @@ export function AdminDepartments({ onChanged }: { onChanged: () => Promise<void>
 
   return <>
     <section className="account-directory" aria-label="Quản lý đơn vị">
-    <div className="department-toolbar">
-      <div className="department-tabs" role="group" aria-label="Loại đơn vị">
-        {unitKinds.map((type) => <button key={type} type="button" className="button button-outline" aria-pressed={kind === type}
+    <div className={admin.toolbar}>
+      <div className={styles.activityTabs} role="group" aria-label="Loại đơn vị">
+        {unitKinds.map((type) => <button key={type} type="button" aria-pressed={kind === type}
           onClick={() => setKind(type)}>{unitLabels[type]}</button>)}
       </div>
-      <button type="button" className="button button-primary" aria-haspopup="dialog" disabled={!rows} onClick={() => {
-        setCreating(true);
-        dialog.current?.showModal();
-      }}>Tạo đơn vị</button>
+      <div className={admin.actions}>
+        {search.control}
+        <button type="button" className="button button-primary" aria-haspopup="dialog" disabled={!rows} onClick={() => {
+          setCreating(true);
+          dialog.current?.showModal();
+        }}>Tạo đơn vị</button>
+      </div>
     </div>
-    {search.control}
+
     <div className="workspace-table department-table" role="region" aria-label="Danh sách phòng ban" aria-busy={!rows && !failed} tabIndex={0}>
       <table>
         <caption>{unitLabels[kind]}{visibleRows && ` (${visibleRows.length})`}</caption>

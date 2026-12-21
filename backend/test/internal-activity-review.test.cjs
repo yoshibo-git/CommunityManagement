@@ -643,6 +643,8 @@ test('external intake and concurrent submission create one activity; resubmissio
   assert.deepEqual(await response('POST', 'proposals/public', null, form), { received: true });
   const proposal = await db.de_xuat_hoat_dong.findUniqueOrThrow({ where: { ma_gui: submissionId }, include: { hoat_dong: true } });
   assert.equal(proposal.hoat_dong, null);
+  const inbox = await response('GET', 'proposals', 'staff');
+  assert.ok(inbox.some((item) => item.id_de_xuat === proposal.id_de_xuat && item.trang_thai === 'pending'));
   await response('GET', `proposals/${proposal.id_de_xuat}`, 'staff');
   assert.equal(await db.hoat_dong.count({ where: { id_de_xuat: proposal.id_de_xuat } }), 0);
   const payload = submitted('toan_truong', details(18));

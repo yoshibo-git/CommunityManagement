@@ -1,6 +1,7 @@
 'use client';
 
 import { DialogCloseButton } from './dialog-close-button';
+import styles from './workspace.module.css';
 
 import Link from 'next/link';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
@@ -24,13 +25,13 @@ type Detail = Omit<Review, 'startAt' | 'endAt'> & {
 };
 const labels: Record<string, string> = { pending: 'Chờ xét duyệt', approved: 'Đã duyệt', rejected: 'Từ chối', khoa: 'Khoa', khoa_hoc: 'Khóa học', toan_truong: 'Toàn trường' };
 const date = new Intl.DateTimeFormat('vi-VN', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Asia/Ho_Chi_Minh' });
-const tabs = { publication: 'Duyệt công bố', history: 'Lịch sử xét duyệt' } as const;
+const tabs = { publication: 'Chờ xét duyệt', history: 'Lịch sử xét duyệt' } as const;
 const reviewsUrl = '/system?view=reviews';
 const searchKey = (value: string) => value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/đ/g, 'd');
 const dateKey = (value: string) => formatActivityDay(value).split('/').reverse().join('-');
 
-function ReviewSubmission({ attempt, sentAt, publication = false }: { attempt: number; sentAt: string; publication?: boolean }) {
-  return <p className="field-hint">Lần gửi {attempt}{publication ? ' công bố' : ''} · <time dateTime={sentAt}>{date.format(new Date(sentAt))}</time></p>;
+function ReviewSubmission({ attempt, sentAt }: { attempt: number; sentAt: string }) {
+  return <p className="field-hint">Lần gửi {attempt} · <time dateTime={sentAt}>{date.format(new Date(sentAt))}</time></p>;
 }
 
 function ReviewDocument({ label, name, url }: { label: string; name: string | null; url: string }) {
@@ -57,6 +58,7 @@ export function ActivityReviews({ reviewId, officer, historyOnly = false, tab, e
   tab: keyof typeof tabs; embedded?: boolean; workspaceNavigation?: ReactNode;
 }) {
   const [list, setList] = useState<Review[]>();
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [activityDate, setActivityDate] = useState('');
   const [historyStatus, setHistoryStatus] = useState('');
@@ -131,9 +133,17 @@ export function ActivityReviews({ reviewId, officer, historyOnly = false, tab, e
     seenActivities.add(row.id_hoat_dong);
     return (!historyStatus || row.trang_thai === historyStatus) && searchKey(row.name).includes(keyword);
   });
+  const attemptTrigger = item && <button type="button" className="text-button status-label review-status review-attempt-trigger" data-status={item.trang_thai}
+    aria-haspopup="dialog" onClick={() => {
+      setAttempts(undefined);
+      setAttemptsFailed(false);
+      setAttemptsOpen(true);
+      attemptsDialog.current?.showModal();
+    }}>Lần {item.lan_gui} · {labels[item.trang_thai]}
+    {(item.trang_thai === 'approved' || item.trang_thai === 'rejected') && item.thoi_gian_xu_ly && <> · <time dateTime={item.thoi_gian_xu_ly}>{date.format(new Date(item.thoi_gian_xu_ly))}</time></>}
+  </button>;
   return <div className={embedded ? 'activity-reviews' : 'container system-workspace activity-reviews'}>
-    {workspaceNavigation}
-    {(!embedded || reviewId !== null) && <div className={reviewId === null ? 'workspace-heading' : 'workspace-heading review-detail-heading'}><h1>{reviewId === null && officer ? 'Hoạt động' : 'Xét duyệt hoạt động'}</h1>
+    {!embedded && <div className={reviewId === null ? 'workspace-heading' : 'workspace-heading review-detail-heading'}><h1>{reviewId === null && officer ? 'Hoạt động' : 'Xét duyệt hoạt động'}</h1>
       {reviewId === null && !officer && <Link className="button button-outline" href="/system?view=activities">Quản lý hoạt động</Link>}
     </div>}
     {error && <p className="form-error" role="alert">{error}</p>}
@@ -143,7 +153,16 @@ export function ActivityReviews({ reviewId, officer, historyOnly = false, tab, e
           <Link key={key} className="button button-outline" aria-current={tab === key ? 'page' : undefined}
             href={key === 'publication' ? reviewsUrl : `${reviewsUrl}&tab=${key}`}>{tabs[key]}</Link>)}
       </nav>}
-      {officer && <div className={`workspace-toolbar${history ? ' review-history-filters' : ''}`} role="group" aria-label={history ? 'Bộ lọc lịch sử xét duyệt' : 'Bộ lọc hoạt động xét duyệt'}>
+      {officer && <div className={styles.toolbar}>
+        {workspaceNavigation}
+        <button type="button" className={styles.filterToggle} aria-expanded={filtersOpen}
+          aria-controls="review-filters" onClick={() => setFiltersOpen(open => !open)}>
+          <Icon name="search" />Tìm kiếm và bộ lọc
+          {!filtersOpen && (filteredHistory || filteredSchedule) && <span>Đang áp dụng</span>}
+          <Icon name="chevronDown" />
+        </button>
+      </div>}
+      {officer && <div id="review-filters" hidden={!filtersOpen} className={styles.reviewFilters} role="group" aria-label={history ? 'Bộ lọc lịch sử xét duyệt' : 'Bộ lọc hoạt động xét duyệt'}>
         <label className="field">Tìm hoạt động
           <input type="search" placeholder="Nhập tên hoạt động" value={search} onChange={(event) => setSearch(event.target.value)} />
         </label>
@@ -157,35 +176,35 @@ export function ActivityReviews({ reviewId, officer, historyOnly = false, tab, e
           <input type="date" value={activityDate} onChange={(event) => setActivityDate(event.target.value)} />
         </label>}
       </div>}
-      {visibleReviews ? visibleReviews.length ? <ul className="review-list" data-history={history}>{visibleReviews?.map((row) => <li key={`publication:${row.id_yeu_cau_duyet}`}>
-        {history ? <Link className="surface review-card review-link review-history-entry" href={`${embedded ? officerReviewsUrl + '&tab=history&' : '/system?'}review=${row.id_yeu_cau_duyet}`}>
-          <div className="review-history-summary">
-            <h2>{titleWithDates(row.name, row.startAt, row.endAt)} · Công bố</h2>
+      {visibleReviews ? visibleReviews.length ? <ul className={officer ? styles.reviewCards : 'review-list'}>{visibleReviews.map(row => <li key={row.id_yeu_cau_duyet}>
+        {officer ? <Link className={styles.reviewEntry} href={`${embedded ? officerReviewsUrl + '&tab=' + tab + '&' : '/system?'}review=${row.id_yeu_cau_duyet}`}>
+          <Icon name="document" />
+          <div>
+            <h2>{row.name}</h2>
+            <div className={styles.reviewMeta}>
+              {row.startAt && <span><Icon name="calendar" />{formatActivityDay(row.startAt)}
+                {row.endAt && formatActivityDay(row.endAt) !== formatActivityDay(row.startAt) && ` – ${formatActivityDay(row.endAt)}`}
+              </span>}
+              {row.external && <span>Hoạt động bên ngoài</span>}
+            </div>
             <ReviewSubmission attempt={row.lan_gui} sentAt={row.thoi_gian_gui} />
           </div>
-          <span className="status-label review-status" data-status={row.trang_thai}>{labels[row.trang_thai]}</span>
+          <span className={styles.reviewState} data-status={row.trang_thai}>{labels[row.trang_thai]}</span>
+          <Icon name="arrowRight" />
         </Link> : <Link className="surface review-card review-link" href={`${embedded ? officerReviewsUrl + '&tab=publication&' : '/system?'}review=${row.id_yeu_cau_duyet}`}>
           <div className="review-card-title"><h2>{titleWithDates(row.name, row.startAt, row.endAt)}</h2>{row.external && <span>Hoạt động bên ngoài</span>}<span className="status-label review-status" data-status={row.trang_thai}>{labels[row.trang_thai]}</span></div>
           <ReviewSubmission attempt={row.lan_gui} sentAt={row.thoi_gian_gui} />
         </Link>}
       </li>)}
       </ul> : <div className="surface workspace-empty"><p role="status">{filteredHistory || filteredSchedule ? 'Không tìm thấy hồ sơ phù hợp.' :
-        officer && tab === 'publication' ? 'Chưa có hồ sơ chờ duyệt công bố.' : 'Chưa có hồ sơ xét duyệt.'}</p></div>
+        officer && tab === 'publication' ? 'Chưa có hồ sơ chờ xét duyệt.' : 'Chưa có hồ sơ xét duyệt.'}</p></div>
         : !error && <p role="status">Đang tải hồ sơ…</p>}
     </> : <>
       {item ? <section className="review-detail review-workbench">
-        <div className="activity-detail-section-heading">
+        {!officer && <div className="activity-detail-section-heading">
           <h2>{item.name}</h2>{item.external && <p className="field-hint">Hoạt động bên ngoài</p>}
-          <button type="button" className="text-button status-label review-status review-attempt-trigger" data-status={item.trang_thai}
-            aria-haspopup="dialog" onClick={() => {
-              setAttempts(undefined);
-              setAttemptsFailed(false);
-              setAttemptsOpen(true);
-              attemptsDialog.current?.showModal();
-            }}>Lần {item.lan_gui} · {labels[item.trang_thai]}
-            {item.trang_thai === 'approved' && item.thoi_gian_xu_ly && <> · <time dateTime={item.thoi_gian_xu_ly}>{date.format(new Date(item.thoi_gian_xu_ly))}</time></>}
-          </button>
-        </div>
+          {attemptTrigger}
+        </div>}
         <dialog ref={attemptsDialog} className="surface face-guide review-attempt-dialog" aria-labelledby="review-attempt-dialog-title"
           onClose={() => setAttemptsOpen(false)}>
           <h2 id="review-attempt-dialog-title">{titleWithDates(item.name, item.detail.thoi_gian_bat_dau, item.detail.thoi_gian_ket_thuc)}</h2>
@@ -198,8 +217,12 @@ export function ActivityReviews({ reviewId, officer, historyOnly = false, tab, e
             </li>)}</ul> : <p>Chưa có hồ sơ xét duyệt.</p> : <p role="status">Đang tải lịch sử xét duyệt…</p>}
         </dialog>
         <div className="review-content-grid">
-        <section className="review-overview surface">
-        <h3>Nội dung hồ sơ</h3>
+        <section className={`review-overview ${officer ? styles.detailPanel : 'surface'}`}>
+        {officer ? <>
+          <div className={`${styles.detailHeading} ${styles.reviewHeading}`}><h2>Nội dung hồ sơ</h2>{attemptTrigger}</div>
+          <h3 className={styles.activityName}>{item.name}</h3>
+          {item.external && <p className="field-hint">Hoạt động bên ngoài</p>}
+        </> : <h3>Nội dung hồ sơ</h3>}
         {item.description && <p className="review-description">{item.description}</p>}
         <dl className="activity-facts review-facts">
           <div><dt>Phạm vi</dt><dd>{item.audience || labels[item.scope]}</dd></div>
@@ -209,18 +232,21 @@ export function ActivityReviews({ reviewId, officer, historyOnly = false, tab, e
           <div><dt>Điểm hoạt động</dt><dd>{item.points}</dd></div>
           <div><dt>Giới hạn đăng ký</dt><dd>{item.capacity ?? 'Không giới hạn'}</dd></div>
         </dl>
-        {item.ly_do_tu_choi && <div className="review-decision"><h3>Lý do từ chối</h3><p className="review-description">{item.ly_do_tu_choi}</p></div>}
+        {item.ly_do_tu_choi && <div className={officer ? styles.rejectionReason : 'review-decision'}>
+          <h3>Lý do từ chối</h3>
+          <p className="review-description">{item.ly_do_tu_choi}</p>
+        </div>}
         </section>
         <aside className="review-support">
-        <section className="review-document-panel surface">
-        <h3>Tài liệu đính kèm</h3>
+        <section className={`review-document-panel ${officer ? styles.detailPanel : 'surface'}`}>
+        <h3 className={officer ? styles.reviewHeading : undefined}>Tài liệu đính kèm</h3>
         <ul className="review-documents" aria-label="Tệp đính kèm">
           <ReviewDocument label="Kế hoạch hoạt động" name={item.planName} url={`${endpoint}/${reviewId}/documents/plan`} />
           <ReviewDocument label="Công văn" name={item.letterName} url={`${endpoint}/${reviewId}/documents/letter`} />
         </ul>
         </section>
         {officer && !historyOnly && item.trang_thai === 'pending' && <div className="review-decision">
-          <h3>Quyết định xét duyệt</h3>
+          <h3 className={styles.reviewHeading}>Quyết định xét duyệt</h3>
           <div className="activity-card-actions">
             <button className="button button-primary" type="button" disabled={saving} onClick={() => void decide('approved')}>Duyệt</button>
             <button className="button button-outline" type="button" aria-haspopup="dialog" disabled={saving} onClick={() => {

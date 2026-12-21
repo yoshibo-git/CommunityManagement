@@ -189,14 +189,14 @@ export function StudentSummary({ activities, evidence, now: serverTime, student,
     <div className={styles.panels}>
       <PointChart total={earnedPoints} external={external} activities={activities} />
       <section className={styles.reminders}>
-        <header><h2>Việc cần thực hiện</h2><small>{reminders.length} việc</small></header>
+        <header><h2>Cần thực hiện</h2><small>{reminders.length} công việc</small></header>
         {reminders.length ? <ExpandableList limit={3}>{reminders.map(r => <li key={r.key} data-icon={reminderIcons[r.priority]}>
           <Icon name={reminderIcons[r.priority]} />
           <div><b>{r.title}</b><small>{r.detail}</small></div>
           <Link href={r.href} prefetch={false} aria-label={`Mở ${destinations[r.priority]} – ${r.title}`}>
             <Icon name="arrowRight" />
           </Link>
-        </li>)}</ExpandableList> : <div className={styles.allClear}><Icon name="check" /><b>Bạn đã hoàn thành mọi việc!</b></div>}
+        </li>)}</ExpandableList> : <div className={styles.allClear}><Icon name="check" /><b>Bạn đã hoàn thành tất cả!</b></div>}
       </section>
     </div>
   </div>;

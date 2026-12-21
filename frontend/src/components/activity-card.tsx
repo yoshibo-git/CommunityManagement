@@ -21,7 +21,7 @@ type CardActivity = Pick<SystemActivity, 'id' | 'name' | 'startAt' | 'endAt' | '
 
 export function ActivityCard({ item, titleId, detail, description, status, children }: {
   item: CardActivity; titleId: string; detail?: string; description?: string | null;
-  status: ReactNode; children: ReactNode;
+  status: ReactNode; children?: ReactNode;
 }) {
   const time = schedule(item.startAt, item.endAt);
   const hasCount = Number.isInteger(item.registrations);

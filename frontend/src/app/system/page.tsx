@@ -56,6 +56,7 @@ export default async function SystemPage({ searchParams }: { searchParams: Promi
     return <PublicActivityDetail id={Number(query.activity)} />;
   }
   if (query.view === 'overview' && query.editor === undefined && query.activity === undefined && query.qr === undefined) {
+    if (data.user.role === 'admin') redirect('/system?view=accounts');
     return <WorkspaceOverview data={data} headers={headers} />;
   }
   if (isOfficerRole(data.user.role) && query.view === 'tasks') redirect(`${officerWorkspaceUrl}&section=tasks&tab=mine`);
@@ -95,7 +96,8 @@ export default async function SystemPage({ searchParams }: { searchParams: Promi
       <EvidenceRecords items={items} manager />
     </div>;
   }
-  if (view === 'accounts' && query.action === 'create') return <AdminAccounts activities={[]} creating />;
+  if (view === 'accounts' && query.category === 'points') redirect('/system?view=accounts');
+  if (view === 'accounts' && query.action === 'create') return <AdminAccounts creating />;
   const activityId = query.activity === undefined ? null : Number(query.activity);
   let attendanceProof: { proof: string; sessionId: number } | undefined;
   if (activityId !== null) {
@@ -131,7 +133,7 @@ export default async function SystemPage({ searchParams }: { searchParams: Promi
   const staffGroup = data.user.role === 'staff' && view === 'activities' &&
     (query.group === 'upcoming' || query.group === 'review' || query.group === 'completed') ? query.group : 'all';
   const registeredOnly = isStudentRole(data.user.role) && view === 'activities' && query.group === 'registered';
-  const accountCategory = query.category === 'faculties' ? 'Khoa và phòng ban' : query.category === 'points' ? 'Điểm hoạt động' : 'Tài khoản';
+  const accountCategory = query.category === 'faculties' ? 'Khoa và phòng ban' : 'Tài khoản';
   return <UserWorkspace key={`${view}:${activityId}:${staffGroup}:${registeredOnly}`} data={data} view={view as WorkspaceView}
     activityId={activityId} staffGroup={staffGroup} registeredOnly={registeredOnly} accountCategory={accountCategory} attendanceProof={attendanceProof} />;
 }

@@ -22,7 +22,7 @@ function AttendanceMark({ present }: { present: boolean }) {
   </span>;
 }
 
-export function ActivityAttendanceResults({ activityId }: { activityId: number }) {
+export function ActivityAttendanceResults({ activityId, readOnly = false }: { activityId: number; readOnly?: boolean }) {
   const [review, setReview] = useState<Review>();
   const items = review?.items;
   const [refresh, setRefresh] = useState(0);
@@ -31,6 +31,7 @@ export function ActivityAttendanceResults({ activityId }: { activityId: number }
   const toast = useToast();
   const endpoint = `/api/backend/activities/${activityId}/attendance-review`;
   const [failed, setFailed] = useState(false);
+  const [forbidden, setForbidden] = useState(false);
 
   useEffect(() => {
     const abort = new AbortController();
@@ -39,6 +40,7 @@ export function ActivityAttendanceResults({ activityId }: { activityId: number }
         const response = await fetch(endpoint, {
           cache: 'no-store', signal: abort.signal,
         });
+        if (response.status === 403 && readOnly && !abort.signal.aborted) return setForbidden(true);
         if (!response.ok) throw new Error();
         const result = await response.json() as Review;
         if (!abort.signal.aborted) setReview(result);
@@ -48,7 +50,7 @@ export function ActivityAttendanceResults({ activityId }: { activityId: number }
     }
     void load();
     return () => abort.abort();
-  }, [endpoint, refresh]);
+  }, [endpoint, refresh, readOnly]);
 
   function reload() {
     setReview(undefined);
@@ -71,7 +73,7 @@ export function ActivityAttendanceResults({ activityId }: { activityId: number }
 
   function mark(item: AttendanceResult, type: SessionType) {
     const present = type === 'check_in' ? item.checkIn : item.checkOut;
-    if (present || !item.registrationId || !review?.revision || !review.availableTypes?.includes(type)) {
+    if (readOnly || present || !item.registrationId || !review?.revision || !review.availableTypes?.includes(type)) {
       return <AttendanceMark present={present} />;
     }
     return <button type="button" className={styles.addAttendance}
@@ -81,6 +83,7 @@ export function ActivityAttendanceResults({ activityId }: { activityId: number }
 
   const search = useRecordSearch('Tìm mã số, họ tên hoặc khoa');
   const [filter, setFilter] = useState('');
+  if (forbidden) return <p className={styles.detailPanel} role="status">Bạn không có quyền xem kết quả điểm danh của hoạt động này.</p>;
   const visible = items?.filter(item => search.matches(item.username, item.name, item.faculty) &&
     (!filter || (filter === 'entry' ? !item.checkIn : filter === 'exit' ? !item.checkOut : !item.checkIn && !item.checkOut)));
   return <section className={styles.assignmentPanel} aria-busy={!items && !failed}>
@@ -116,8 +119,8 @@ export function ActivityAttendanceResults({ activityId }: { activityId: number }
         : items ? 'Chưa có người đăng ký.' : 'Đang tải kết quả điểm danh…'}
       {failed && <button type="button" className={styles.addAttendance} onClick={reload}>Thử lại</button>}
     </p>}
-    <AdminActionDialog closeInHeader dialog={dialog} title="Xác nhận điểm danh hộ" confirmLabel="Xác nhận" onConfirm={confirm}
+    {!readOnly && <AdminActionDialog closeInHeader dialog={dialog} title="Xác nhận điểm danh hộ" confirmLabel="Xác nhận" onConfirm={confirm}
       confirmClass="button button-primary"
-      message={selection ? `Bạn xác nhận ${selection.item.name} (${selection.item.username}) có mặt và muốn bổ sung lượt ${sessionLabels[selection.type]}? Lượt này sẽ được tính khi chốt kết quả.` : ''} />
+      message={selection ? `Bạn xác nhận ${selection.item.name} (${selection.item.username}) có mặt và muốn bổ sung lượt ${sessionLabels[selection.type]}? Lượt này sẽ được tính khi chốt kết quả.` : ''} />}
   </section>;
 }

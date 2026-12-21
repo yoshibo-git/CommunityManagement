@@ -25,6 +25,10 @@ export class SystemController {
   read(@Req() request: AuthRequest, @Query('includeAccounts') includeAccounts?: string) {
     return this.workspace.read(request.principal, includeAccounts !== 'false');
   }
+  @Get('system/officer/statistics') @UseGuards(SessionGuard) @Header('Cache-Control', 'no-store')
+  officerStatistics(@Req() request: AuthRequest) {
+    return this.workspace.officerStatistics(request.principal);
+  }
   @Get('system/officer/assignments') @UseGuards(SessionGuard) @Header('Cache-Control', 'no-store')
   officerAssignments(@Req() request: AuthRequest) {
     return this.workspace.officerAssignments(request.principal);

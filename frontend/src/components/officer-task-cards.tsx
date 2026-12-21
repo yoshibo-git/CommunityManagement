@@ -2,10 +2,10 @@
 
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
-import { titleWithDates, type SystemActivity } from '@/lib/workspace';
+import { taskStatus, taskTypes, titleWithDates, type SystemActivity } from '@/lib/workspace';
 import { activitiesUrl, displayDate } from '@/lib/officer-activities';
 import { OfficerListFilters } from './officer-list-filters';
-import { TaskCompletion, taskStatus, taskTypes } from './task-completion';
+import { TaskCompletion } from './task-completion';
 import { ActivityMedia } from './activity-media';
 import { SelectField } from './select-field';
 import { Icon } from './icon';
@@ -22,8 +22,8 @@ export function OfficerTaskCards({ activities, linkToActivity = false, student =
 }) {
   const [search, setSearch] = useState('');
   const [type, setType] = useState('');
-  const [filtersOpen, setFiltersOpen] = useState(linkToActivity);
-  const [confirmed, setConfirmed] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [reviewTab, setReviewTab] = useState(false);
   const [status, setStatus] = useState('');
   const [now, setNow] = useState(0);
   useEffect(() => {
@@ -44,7 +44,8 @@ export function OfficerTaskCards({ activities, linkToActivity = false, student =
       now > Date.parse(task.deadlineAt ?? '') ? 'overdue' : 'assigned',
   })));
   const visible = tasks.filter(({ task, activity, state }) =>
-    (!confirmed || state === 'completed' || state === 'pending_review') && (!status || state === status) && (!type || task.type === type) &&
+    (!reviewTab || state === 'pending_review' || (!manager && state === 'completed')) &&
+    (!status || state === status) && (!type || task.type === type) &&
     [task.name, activity.name].some(name => name.toLocaleLowerCase('vi').includes(keyword)))
     .sort((a, b) => Number(a.task.status === 'completed') - Number(b.task.status === 'completed'));
   const filtered = search || type || status;
@@ -52,8 +53,10 @@ export function OfficerTaskCards({ activities, linkToActivity = false, student =
   return <section className={styles.activityList} aria-label="Danh sách nhiệm vụ">
     <div className={styles.toolbar}>
       <section className={styles.activityTabs} role="group" aria-label="Nhóm nhiệm vụ">
-        <button type="button" aria-pressed={!confirmed} onClick={() => { setConfirmed(false); setStatus(''); }}>Tất cả nhiệm vụ</button>
-        <button type="button" aria-pressed={confirmed} onClick={() => { setConfirmed(true); setStatus(''); }}>Đã xác nhận</button>
+        <button type="button" aria-pressed={!reviewTab} onClick={() => { setReviewTab(false); setStatus(''); }}>Tất cả nhiệm vụ</button>
+        <button type="button" aria-pressed={reviewTab} onClick={() => { setReviewTab(true); setStatus(''); }}>
+          {manager ? 'Chờ xác nhận' : 'Đã xác nhận'}
+        </button>
       </section>
       <button className={styles.filterToggle} type="button" aria-expanded={filtersOpen}
         aria-controls="task-filters" onClick={() => setFiltersOpen(value => !value)}>
@@ -64,15 +67,15 @@ export function OfficerTaskCards({ activities, linkToActivity = false, student =
       <div className={styles.taskFilters} id="task-filters" hidden={!filtersOpen}>
         <OfficerListFilters search={search} placeholder="Nhập tên nhiệm vụ hoặc hoạt động" onSearch={setSearch}
           filterLabel="Loại nhiệm vụ" filter={type} onFilter={setType} options={roleOptions}>
-          <label className="field">Trạng thái
+          {!(manager && reviewTab) && <label className="field">Trạng thái
             <SelectField value={status} onChange={event => setStatus(event.target.value)}>
               <option value="">Tất cả</option>
-              {!confirmed && <option value="assigned">Chưa hoàn thành</option>}
-              {!confirmed && <option value="overdue">Quá hạn</option>}
+              {!reviewTab && <option value="assigned">Chưa hoàn thành</option>}
+              {!reviewTab && <option value="overdue">Quá hạn</option>}
               <option value="pending_review">Chờ xác nhận</option>
               <option value="completed">Hoàn thành</option>
             </SelectField>
-          </label>
+          </label>}
         </OfficerListFilters>
       </div>
     </div>
@@ -85,7 +88,7 @@ export function OfficerTaskCards({ activities, linkToActivity = false, student =
             {student && activity.points != null && <span className={card.points}>+{activity.points} điểm</span>}
           </div>
           <h3 id={`task-${task.id}`}>{linkToActivity
-            ? <Link href={`${activitiesUrl}&activity=${activity.id}&from=tasks`} prefetch={false}>{activity.name}</Link>
+            ? <Link className={card.cardLink} href={`${activitiesUrl}&activity=${activity.id}&from=tasks`} prefetch={false}>{activity.name}</Link>
             : activity.name}{titleWithDates('', activity.startAt, activity.endAt)}</h3>
           <strong data-task-name="">{task.name}</strong>
           {task.description && <p className={card.description}>{task.description}</p>}

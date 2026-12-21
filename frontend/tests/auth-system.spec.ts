@@ -22,9 +22,10 @@ for (const account of [
     expect(bellBox!.x + bellBox!.width).toBeLessThanOrEqual(accountBox!.x);
     await bell.click(); await expect(page.getByRole('region', { name: 'Thông báo', exact: true })).toBeVisible();
     await page.keyboard.press('Escape');
-    await expect(trigger).toHaveAttribute('href', '/system?view=overview');
+    const home = account.role === 'admin' ? '/system?view=accounts' : '/system?view=overview';
+    await expect(trigger).toHaveAttribute('href', home);
     await trigger.click();
-    await expect(page).toHaveURL('/system?view=overview');
+    await expect(page).toHaveURL(home);
     const destination = account.role === 'admin' ? 'Tài khoản' : account.role === 'staff' ? 'Theo dõi xét duyệt' : 'Khám phá hoạt động';
     await page.getByRole('navigation', { name: 'Điều hướng workspace' }).getByRole('link', { name: destination, exact: true }).click();
     await expect(page.getByRole('banner')).toBeVisible(); await expect(page.getByRole('contentinfo')).toHaveCount(0);
@@ -57,7 +58,8 @@ for (const account of [
       await accountDetail.getByRole('button', { name: 'Đóng', exact: true }).click();
       await expect(page.getByRole('navigation', { name: 'Các mục hoạt động' })).toHaveCount(0);
       const categories = page.getByRole('navigation', { name: 'Điều hướng workspace' });
-      await expect(categories.getByRole('link')).toHaveText(['Tổng quan', 'Tài khoản', 'Khoa và phòng ban', 'Điểm hoạt động']);
+      await expect(categories.getByRole('link')).toHaveText(['Tài khoản', 'Khoa và phòng ban']);
+      await page.getByRole('button', { name: 'Tìm kiếm và bộ lọc' }).click();
       await expect(page.getByRole('combobox', { name: 'Khoa', exact: true })).toBeVisible();
       await expect(page.getByRole('combobox', { name: 'Khóa học', exact: true })).toBeVisible();
       await expect(page.getByRole('combobox', { name: 'Vai trò' })).toHaveCount(0);
@@ -190,7 +192,7 @@ for (const account of [
     const drawer = page.getByRole('dialog');
     const mobileTrigger = drawer.getByRole('link', { name: account.name, exact: true });
     await mobileTrigger.press('Enter');
-    await expect(page).toHaveURL('/system?view=overview');
+    await expect(page).toHaveURL(home);
     await expect(drawer).not.toBeVisible();
     const sid = (await context.cookies()).find((cookie) => cookie.name === 'cm_sid');
     expect(sid?.httpOnly).toBe(true);

@@ -1,4 +1,4 @@
-import { canFinalizeActivity, studentActivityScope } from '../activities/activity-scope';
+import { canFinalizeActivity, ctsvDepartmentCode, studentActivityScope } from '../activities/activity-scope';
 import { ForbiddenException, Injectable } from '@nestjs/common';
 import { activityImageUrl } from '../activities/activity-image';
 import { taskDeadline } from '../../common/task-deadline';
@@ -10,6 +10,56 @@ import { sessionConfigurationRevision } from '../attendance/attendance.service';
 @Injectable()
 export class WorkspaceService {
   constructor(private readonly prisma: PrismaService, private readonly auth: AuthService) {}
+
+  async officerStatistics(user: Principal) {
+    const faculty = user.role === 'can_bo_khoa';
+    if (!faculty && user.role !== 'can_bo_chuc_nang') throw new ForbiddenException();
+    const actor = await this.prisma.nguoi_dung.findUnique({
+      where: { id_nguoi_dung: user.id },
+      select: { trang_thai: true, id_khoa: true, id_phong_ban: true, vai_tro: { select: { ten_vai_tro: true } } },
+    });
+    if (!actor || actor.trang_thai !== 'active' || actor.vai_tro.ten_vai_tro !== user.role ||
+        !(faculty ? actor.id_khoa : actor.id_phong_ban)) throw new ForbiddenException();
+    if (!faculty && actor.id_phong_ban === ctsvDepartmentCode) {
+      const rows = await this.prisma.$queryRaw<{
+        scope: string | null; facultyName: string | null; total: bigint; completed: bigint; approved: bigint;
+      }[]>`
+        SELECT a.pham_vi AS scope, k.ten_khoa AS facultyName, COUNT(*) AS total,
+               COUNT(CASE WHEN a.trang_thai = 'completed' THEN 1 END) AS completed,
+               COUNT(CASE WHEN r.trang_thai = 'approved' THEN 1 END) AS approved
+        FROM hoat_dong a
+        LEFT JOIN khoa k ON k.id_khoa = a.id_khoa AND a.pham_vi = 'khoa'
+        LEFT JOIN yeu_cau_duyet_hoat_dong r ON r.id_yeu_cau_duyet = (
+          SELECT MAX(h.id_yeu_cau_duyet) FROM yeu_cau_duyet_hoat_dong h WHERE h.id_hoat_dong = a.id_hoat_dong
+        )
+        GROUP BY a.pham_vi, k.id_khoa, k.ten_khoa`;
+      const groups = new Map<string, number>();
+      let total = 0;
+      let completed = 0;
+      for (const row of rows) {
+        total += Number(row.total);
+        completed += Number(row.completed);
+        const label = row.scope === 'toan_truong' ? 'Toàn trường' : row.facultyName || 'Khác';
+        if (Number(row.approved)) groups.set(label, (groups.get(label) ?? 0) + Number(row.approved));
+      }
+      return { total, completed, groups: Array.from(groups, ([label, count]) => ({ label, count })) };
+    }
+    const [counts] = await this.prisma.$queryRaw<{ school: bigint; unit: bigint; completed: bigint }[]>`
+      SELECT COUNT(*) AS school, COUNT(CASE WHEN in_unit THEN 1 END) AS unit,
+             COUNT(CASE WHEN in_unit AND status = 'completed' THEN 1 END) AS completed
+      FROM (
+        SELECT a.trang_thai AS status,
+               (u.id_khoa = ${faculty ? actor.id_khoa : null} OR u.id_phong_ban = ${faculty ? null : actor.id_phong_ban}) AS in_unit
+        FROM yeu_cau_duyet_hoat_dong r
+        JOIN hoat_dong a ON a.id_hoat_dong = r.id_hoat_dong
+        JOIN nguoi_dung u ON u.id_nguoi_dung = r.id_nguoi_duyet
+        WHERE r.trang_thai = 'approved' AND NOT EXISTS (
+          SELECT 1 FROM yeu_cau_duyet_hoat_dong newer
+          WHERE newer.id_hoat_dong = r.id_hoat_dong AND newer.id_yeu_cau_duyet > r.id_yeu_cau_duyet
+        )
+      ) approved`;
+    return { school: Number(counts.school), unit: Number(counts.unit), completed: Number(counts.completed) };
+  }
 
   async officerAssignments(user: Principal) {
     if (user.role !== 'can_bo_khoa' && user.role !== 'can_bo_chuc_nang') throw new ForbiddenException();

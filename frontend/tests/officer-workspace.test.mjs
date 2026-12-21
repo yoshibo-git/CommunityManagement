@@ -28,6 +28,7 @@ test('officer tabs, permissions and notification deep links use only the require
   const requests = [];
   const readNotifications = new Set();
   let taskSubmitted = false;
+  let showOfficerOverview = false;
   let expandedActivityList = false;
   let showReviewStates = false;
   let showUpcomingActivity = false;
@@ -116,6 +117,9 @@ test('officer tabs, permissions and notification deep links use only the require
       res.end('%PDF-1.4\nproof');
       return;
     }
+    else if (path === 'activities/12/attendance-review' && account === accounts.b && req.method === 'GET') payload = {
+      items: [{ username: 'SV01', name: 'Sinh viên thử', faculty: null, checkIn: true, checkOut: false }],
+    };
     else if (path === 'system/officer/activities' && account === accounts.a && url.searchParams.get('activity') === '1') payload = { items: [{
       id: 1, name: 'Ngày xanh', status: 'progress', capacity: null,
       startAt: '2026-12-04T18:00:00.000Z', endAt: '2026-12-06T01:00:00.000Z',
@@ -167,6 +171,9 @@ test('officer tabs, permissions and notification deep links use only the require
     else if (path === 'users/departments' && account === accounts.f) payload = [{
       kind: 'faculty', code: 'KT', name: 'Khoa kiểm thử', heads: [], deputies: [], headId: null, deputyId: null, candidates: [],
     }];
+    else if (path === 'system/officer/statistics' && account) payload = account.departmentId === 'CTSV'
+      ? { total: 25, completed: 15, groups: [{ label: 'Khoa CNS', count: 7 }, { label: 'Toàn trường', count: 10 }, { label: 'Khác', count: 3 }] }
+      : { school: 20, unit: 7, completed: 6 };
     else if (path === 'system/my-assignments' && account) payload = [{
       id: 1, name: 'Ngày xanh', status: 'progress',
       tasks: [{ id: 1, name: 'Điều phối', type: 'leader', status: 'completed' },
@@ -174,6 +181,11 @@ test('officer tabs, permissions and notification deep links use only the require
     }];
     else if (path === 'activities/reviews' && account === accounts.b) payload = [
       review, { ...review, id_hoat_dong: 2, id_yeu_cau_duyet: 3, name: 'Hồ sơ đang chờ', trang_thai: 'pending' },
+      ...(showOfficerOverview ? [{ ...review, id_hoat_dong: 10, id_yeu_cau_duyet: 9, trang_thai: 'rejected' }] : []),
+      ...(showOfficerOverview ? Array.from({ length: 7 }, (_, index) => ({
+        ...review, id_hoat_dong: 10 + index, id_yeu_cau_duyet: 20 + index, name: 'Lịch thử ' + index,
+        startAt: '2026-12-05T01:00:00Z', approvedActivity: { status: index ? 'completed' : 'progress', location: 'Sân trường' },
+      })) : []),
     ];
     else if (path === 'activities/reviews' && account === accounts.c) payload = [review];
     else if (path === 'activities/reviews/3' && account === accounts.b) payload = {
@@ -252,12 +264,14 @@ test('officer tabs, permissions and notification deep links use only the require
   await expect(page.getByRole('heading', { name: 'Danh sách hoạt động', exact: true })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Danh sách hoạt động', exact: true })).toHaveAttribute('aria-current', 'page');
   await expect(page.getByRole('region', { name: 'Danh sách hoạt động', exact: true })).toBeVisible();
-  await expect(page.getByText('12', { exact: true })).toBeVisible();
+  const activityCards = page.getByRole('region', { name: 'Danh sách hoạt động', exact: true });
+  await expect(activityCards.getByText('8/20 chỗ', { exact: true })).toBeVisible();
+  await expect(activityCards.getByText(/Số chỗ còn lại|Xem nhanh/)).toHaveCount(0);
   await page.keyboard.press('Control+k');
   await expect(page.getByRole('dialog', { name: 'Chuyển trang nhanh' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Chuyển trang nhanh' })).toHaveCount(0);
   const navigation = page.getByRole('navigation', { name: 'Điều hướng workspace' });
-  await expect(navigation.getByRole('link', { name: 'Xét duyệt', exact: true })).toHaveCount(0);
+  await expect(navigation.getByRole('link', { name: 'Xét duyệt', exact: true })).toBeVisible();
   await expect(navigation.getByRole('link', { name: 'Nhiệm vụ hoạt động', exact: true })).toHaveCount(1);
   const search = page.getByRole('searchbox', { name: 'Tìm kiếm' });
   await expect(page.getByRole('button', { name: 'Tìm kiếm', exact: true })).toHaveCount(0);
@@ -272,15 +286,21 @@ test('officer tabs, permissions and notification deep links use only the require
   await expect(back).toBeVisible();
   await expect(page.getByText('Hội trường', { exact: true })).toBeVisible();
   await expect(page.getByText('Nội dung hoạt động mẫu', { exact: true })).toBeVisible();
+  const detailTabs = page.getByRole('group', { name: 'Nội dung chi tiết' });
+  await expect(detailTabs.getByRole('button')).toHaveText(['Tổng quan', 'Phân công', 'Kết quả']);
+  await expect(detailTabs.getByRole('button', { name: 'Tổng quan' })).toHaveAttribute('aria-pressed', 'true');
+  await detailTabs.getByRole('button', { name: 'Phân công' }).click();
   const table = page.getByRole('region', { name: 'Danh sách phân công' });
-  await expect(table.getByRole('columnheader')).toHaveText(['Tên nhiệm vụ', 'Người phụ trách', 'Trạng thái', 'Loại nhiệm vụ']);
+  await expect(table.getByRole('columnheader')).toHaveText(['Tên nhiệm vụ', 'Người phụ trách', 'Loại nhiệm vụ', 'Trạng thái']);
   await expect(table.getByRole('rowheader')).toHaveText(['Điều hành', 'Chuẩn bị']);
-  await expect(table.getByRole('row', { name: /Điều hành/ }).getByRole('cell')).toHaveText(['Cán bộ khác', 'Chưa hoàn thành', 'Chủ toạ'], { useInnerText: true });
-  await expect(table.getByRole('row', { name: /Chuẩn bị/ }).getByRole('cell')).toHaveText(['Thành viên khác', 'Hoàn thành', 'Thành viên'], { useInnerText: true });
+  await expect(table.getByRole('row', { name: /Điều hành/ }).getByRole('cell')).toHaveText(['Cán bộ khác', 'Chủ toạ', 'Chưa hoàn thành'], { useInnerText: true });
+  await expect(table.getByRole('row', { name: /Chuẩn bị/ }).getByRole('cell')).toHaveText(['Thành viên khác', 'Thành viên', 'Hoàn thành'], { useInnerText: true });
   const overview = page.locator('.activity-summary');
-  assert.ok((await table.boundingBox()).y >= (await overview.boundingBox()).y + (await overview.boundingBox()).height);
+  await expect(overview).toBeHidden();
+  await expect(table).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
-  assert.ok((await table.boundingBox()).y >= (await overview.boundingBox()).y + (await overview.boundingBox()).height);
+  await expect(table).toBeVisible();
+  assert.ok(await table.evaluate(element => element.scrollWidth <= element.clientWidth));
   await page.setViewportSize({ width: 1280, height: 720 });
   await expect(table.getByRole('checkbox')).toHaveCount(0);
   const sidebar = page.getByRole('navigation', { name: 'Điều hướng workspace' });
@@ -321,6 +341,11 @@ test('officer tabs, permissions and notification deep links use only the require
   await sidebar.getByRole('link', { name: 'Nhiệm vụ hoạt động', exact: true }).click();
   await expect(page).toHaveURL(/section=tasks&tab=mine$/);
   const taskSearch = page.getByRole('searchbox', { name: 'Tìm kiếm' });
+  const taskFiltersToggle = page.getByRole('button', { name: 'Tìm kiếm và bộ lọc' });
+  await expect(taskFiltersToggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(taskSearch).toBeHidden();
+  await taskFiltersToggle.click();
+  await expect(taskSearch).toBeVisible();
   const taskType = page.getByRole('combobox', { name: 'Loại nhiệm vụ' });
   await taskType.selectOption('leader');
   await expect(page.locator('[data-task-name]')).toHaveText(['Điều phối']);
@@ -333,11 +358,14 @@ test('officer tabs, permissions and notification deep links use only the require
   await expect(page.locator('[data-task-name]')).toHaveText(['Hậu cần', 'Điều phối']);
   await expect(page.getByRole('link', { name: 'Lịch sử hoạt động' })).toHaveCount(0);
   await page.getByRole('link', { name: 'Ngày xanh', exact: true }).first().click();
-  await expect(page.getByRole('heading', { name: 'Chi tiết hoạt động', exact: true })).toBeVisible();
-  const taskTypeTrigger = page.getByRole('button', { name: 'Thành viên: Hậu cần' });
+  await expect(overview.getByRole('heading', { name: /Ngày xanh/ })).toBeVisible();
+  await detailTabs.getByRole('button', { name: 'Phân công' }).click();
+  const taskTypeTrigger = table.getByRole('button', { name: 'Hậu cần' });
+  await taskTypeTrigger.hover();
   await expect(taskTypeTrigger).toHaveCSS('text-decoration-line', 'underline');
   await taskTypeTrigger.click();
-  const taskDialog = page.getByRole('dialog', { name: 'Hậu cần' });
+  const taskDialog = page.getByRole('dialog', { name: 'Chi tiết nhiệm vụ' });
+  await expect(taskDialog.getByText('Hậu cần', { exact: true })).toBeVisible();
   await expect(taskDialog.getByText('Ngày xanh [05/12/2026 - 06/12/2026]', { exact: true })).toBeVisible();
   await expect(taskDialog.getByText('Chuẩn bị bàn ghế')).toBeVisible();
   await expect(taskDialog.getByRole('button', { name: 'Đóng' })).toBeVisible();
@@ -370,11 +398,11 @@ test('officer tabs, permissions and notification deep links use only the require
   await expect(confirmTask).toBeDisabled();
   await taskDialog.getByRole('button', { name: 'Đóng' }).click();
   await sidebar.getByRole('link', { name: 'Nhiệm vụ hoạt động', exact: true }).click();
-  await expect(page.getByRole('link', { name: 'Xét duyệt', exact: true })).toHaveCount(0);
-  await page.goto(root + workspace + '&section=reviews&tab=publication');
-  const noAuthority = page.getByText('Tài khoản của bạn không có thẩm quyền.', { exact: true });
+  await sidebar.getByRole('link', { name: 'Xét duyệt', exact: true }).click();
+  const noAuthority = page.getByText('Tài khoản của bạn không có thẩm quyền thực hiện công việc này.', { exact: true });
   await expect(noAuthority).toBeVisible();
-  for (const tab of ['completion', 'history']) {
+  await expect(page.getByRole('navigation', { name: 'Các mục xét duyệt' })).toHaveCount(0);
+  for (const tab of ['publication', 'completion', 'history']) {
     await page.goto(root + workspace + '&section=reviews&tab=' + tab);
     await expect(page).toHaveURL(new RegExp(`tab=${tab}$`));
     await expect(noAuthority).toBeVisible();
@@ -382,13 +410,54 @@ test('officer tabs, permissions and notification deep links use only the require
   assert.equal(requests.some(({ path }) => path === 'activities/reviews'), false);
 
   await signIn('b');
+  showOfficerOverview = true;
+  await page.goto(root + '/system?view=overview');
+  const summary = page.getByRole('main');
+  await expect(summary.getByRole('link', { name: 'Mở nhiệm vụ' })).toHaveCount(0);
+  await expect(summary.getByText(/^Tiến độ (xét duyệt|nhiệm vụ)/)).toHaveCount(0);
+  await expect(summary.getByRole('heading', { name: 'Nhiệm vụ của tôi theo vai trò' })).toHaveCount(0);
+  await expect(summary.getByText(/^Hai tỉ lệ tính/)).toHaveCount(0);
+  await expect(summary.getByRole('heading', { name: 'Tỉ lệ hoàn thành hoạt động', exact: true })).toBeVisible();
+  await expect(summary.getByRole('heading', { name: 'Tỉ lệ tổ chức hoạt động', exact: true })).toBeVisible();
+  await expect(summary.getByText('Đã duyệt', { exact: true }).locator('../..')).toHaveCSS('background-image', /conic-gradient/);
+  await expect(summary.getByText('60%', { exact: true })).toBeVisible();
+  const ring = summary.getByText('Đã duyệt', { exact: true }).locator('../..');
+  await expect(summary.getByRole('button', { name: /^Khoa CNS,/ })).toHaveText('Khoa CNS');
+  await ring.hover({ position: { x: 145, y: 77 } });
+  await expect(ring.getByRole('tooltip')).toContainText('Toàn trường10 hoạt động · 50%');
+  await ring.hover({ position: { x: 9, y: 77 } });
+  await expect(ring.getByRole('tooltip')).toContainText('Khoa CNS7 hoạt động · 35%');
+  await ring.hover({ position: { x: 50, y: 15 } });
+  await expect(ring.getByRole('tooltip')).toContainText('Khác3 hoạt động · 15%');
+  await ring.hover();
+  await expect(ring.getByRole('tooltip')).toHaveCount(0);
+  const work = summary.locator('section').filter({ has: page.getByRole('heading', { name: 'Cần xử lý' }) });
+  await expect(work.getByRole('listitem')).toHaveCount(2);
+  await expect(work).toContainText('Hồ sơ đang chờ');
+  await expect(work).toContainText('Xác nhận nhiệm vụ: Hậu cần');
+  await expect(summary.getByRole('heading', { name: 'Lịch điều hành' })).toHaveCount(0);
+  const files = summary.locator('section').filter({ has: page.getByRole('heading', { name: 'Hồ sơ hoạt động' }) });
+  await expect(files.getByRole('listitem')).toHaveCount(5);
+  await files.getByRole('button', { name: 'Xem thêm' }).click();
+  await expect(files.getByRole('listitem')).toHaveCount(6);
+  await files.getByRole('button', { name: 'Thu gọn' }).click();
+  await expect(files.getByRole('listitem')).toHaveCount(5);
+  showOfficerOverview = false;
+  await page.goto(root + workspace + '&activity=12');
+  await expect(detailTabs.getByRole('button')).toHaveText(['Tổng quan', 'Phân công', 'Kết quả']);
+  await detailTabs.getByRole('button', { name: 'Kết quả' }).click();
+  await expect(page.getByText('Sinh viên thử', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Bổ sung/ })).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: 'Xác nhận điểm danh hộ', includeHidden: true })).toHaveCount(0);
   await page.goto(root + workspace + '&section=reviews&tab=publication');
   await expect(page.getByRole('heading', { name: 'Hồ sơ đang chờ' })).toBeVisible();
   await page.getByRole('link', { name: /Hồ sơ đang chờ/ }).click();
   await expect(back).toBeVisible();
   const reviewNavigation = sidebar.getByRole('link', { name: 'Xét duyệt', exact: true });
-  assert.ok(await reviewNavigation.evaluate((link) =>
-    Boolean(link.compareDocumentPosition(document.querySelector('.workspace-main nav')) & Node.DOCUMENT_POSITION_FOLLOWING)));
+  await expect(page.getByRole('navigation', { name: 'Các mục xét duyệt' })).toHaveCount(0);
+  await expect(page.getByRole('heading', { level: 1, name: 'Chi tiết xét duyệt' })).toBeVisible();
+  await expect(page.locator('.review-overview').getByRole('heading', { name: 'Hồ sơ đang chờ' })).toBeVisible();
+  assert.ok(await back.evaluate(link => link.nextElementSibling?.tagName === 'H1'));
   await reviewNavigation.click();
   await expect(page.getByRole('heading', { name: 'Hồ sơ đang chờ' })).toBeVisible();
   await page.getByRole('link', { name: 'Nhiệm vụ hoạt động', exact: true }).click();
@@ -402,7 +471,9 @@ test('officer tabs, permissions and notification deep links use only the require
   assert.equal(fallbackRequests.filter(({ path }) => path === 'activities/reviews').length, 1);
   assert.ok(fallbackRequests.every(({ path, method }) =>
     method === 'GET' && ['auth/session', 'notifications', 'activities/reviews'].includes(path)));
-  await page.getByRole('navigation', { name: 'Điều hướng workspace' }).getByRole('link', { name: 'Lịch sử xét duyệt' }).click();
+  await expect(sidebar.getByRole('link')).toHaveText(['Tổng quan', 'Xét duyệt', 'Nhiệm vụ hoạt động', 'Danh sách hoạt động']);
+  await page.getByRole('navigation', { name: 'Các mục xét duyệt' }).getByRole('link', { name: 'Lịch sử xét duyệt' }).click();
+  await expect(reviewNavigation).toHaveAttribute('aria-current', 'page');
   await expect(page.getByRole('heading', { name: /Hồ sơ công bố đã xử lý/ })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Hồ sơ đang chờ' })).toHaveCount(0);
   await expect(page.getByRole('heading', { name: /Hoàn thành|Ngày xanh/ })).toHaveCount(0);
@@ -414,7 +485,8 @@ test('officer tabs, permissions and notification deep links use only the require
   await expect(page).toHaveURL(/review=2$/);
   await expect(page.getByRole('heading', { name: review.name })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Từ chối', exact: true })).toHaveCount(0);
-  await sidebar.getByRole('link', { name: 'Lịch sử xét duyệt', exact: true }).click();
+  await reviewNavigation.click();
+  await expect(page).toHaveURL(/tab=history$/);
   await expect(page.getByRole('heading', { name: /Hồ sơ công bố đã xử lý/ })).toBeVisible();
   assert.equal(requests.some(({ path }) => path === 'system/workspace'), false);
   for (const [key, heading] of [['d', 'Theo dõi xét duyệt'], ['e', 'Khám phá hoạt động'], ['f', 'Tài khoản']]) {
@@ -633,11 +705,20 @@ test('officer tabs, permissions and notification deep links use only the require
     await expect(page.getByRole('link', { name: 'Quay lại', exact: true })).toHaveCount(0);
   }
   await signIn('f');
+  await page.goto(root + '/system?view=overview');
+  await expect(page).toHaveURL(root + '/system?view=accounts');
+  await expect(page.locator('aside').getByRole('link', { name: 'Tổng quan', includeHidden: true })).toHaveCount(0);
   for (const width of [1440, 320]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto(root + '/system?view=accounts');
     await expect(page.getByRole('cell', { name: 'Sinh viên kiểm thử' })).toBeVisible();
+    const toggle = page.getByRole('button', { name: 'Tìm kiếm và bộ lọc' });
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await toggle.click();
+    await expect(page.getByRole('searchbox', { name: 'Tìm tài khoản' })).toBeVisible();
+    await toggle.click();
     await page.getByRole('link', { name: 'Tạo tài khoản', exact: true }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Tạo tài khoản' })).toBeVisible();
     await expect(page.getByRole('region', { name: 'Danh sách tải lên' })).toBeVisible();
     await expect(page.getByLabel('Mã số định danh')).toBeVisible();
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `admin import, ${width}`);
@@ -646,14 +727,14 @@ test('officer tabs, permissions and notification deep links use only the require
     await page.goto(root + '/system?view=accounts&category=faculties');
     await expect(page.getByRole('cell', { name: 'Khoa kiểm thử' })).toBeVisible();
     await page.goto(root + '/system?view=accounts&category=points');
-    const summary = page.locator('main summary').filter({ hasText: participantActivity.name });
-    await expect(summary.locator('.activity-title')).toHaveCSS('text-decoration-line', 'underline');
-    await summary.click();
-    await expect(page.getByText(participantActivity.description, { exact: true })).toBeVisible();
+    await expect(page).toHaveURL(root + '/system?view=accounts');
+    await expect(page.getByRole('heading', { level: 1, name: 'Tài khoản' })).toBeVisible();
+    await expect(page.locator('a[href*="category=points"]')).toHaveCount(0);
     await expect(back).toHaveCount(0);
   }
   for (const key of ['a', 'b', 'd', 'e', 'f']) {
-    const title = 'Xin chào, Tài khoản thử';
+    const home = key === 'f' ? '/system?view=accounts' : '/system?view=overview';
+    const title = key === 'f' ? 'Tài khoản' : 'Xin chào, Tài khoản thử';
     await signIn(key);
     for (const width of [1920, 1440, 1280, 1024, 768, 390, 320]) {
       await page.setViewportSize({ width, height: 900 });
@@ -683,11 +764,11 @@ test('officer tabs, permissions and notification deep links use only the require
           const overviewSpacing = await headerSpacing();
           for (const route of ['/', '/system']) {
             await page.goto(root + route);
-            await expect(accountLink).toHaveAttribute('href', '/system?view=overview');
+            await expect(accountLink).toHaveAttribute('href', home);
             await expect(accountLink.locator('svg')).toHaveCount(1);
             assert.deepEqual(await headerSpacing(), overviewSpacing);
             await accountLink.click();
-            await expect(page).toHaveURL(root + '/system?view=overview');
+            await expect(page).toHaveURL(root + home);
             await expect(heading).toBeVisible();
             await expect(page.getByRole('navigation', { name: 'Tài khoản', exact: true })).toHaveCount(0);
           }
@@ -720,7 +801,7 @@ test('officer tabs, permissions and notification deep links use only the require
       const accountSection = page.getByRole('region', { name: 'Tài khoản', exact: true });
       await expect(accountSection.getByRole('button', { name: 'Đăng xuất' })).toBeVisible();
       await expect(accountSection.getByRole('link', { name: 'Hồ sơ cá nhân' })).toHaveCount(key === 'f' ? 0 : 1);
-      await expect(navigation.getByRole('link', { name: 'Tổng quan', exact: true })).toHaveAttribute('aria-current', 'page');
+      await expect(navigation.getByRole('link', { name: key === 'f' ? 'Tài khoản' : 'Tổng quan', exact: true })).toHaveAttribute('aria-current', 'page');
       if (width < 1024) {
         await page.keyboard.press('Escape');
         await expect(page.getByRole('button', { name: 'Mở menu' })).toBeFocused();

@@ -4,7 +4,7 @@ const { AttendanceService } = require('../dist/modules/attendance/attendance.ser
 
 const owner = { id: 1, role: 'staff' };
 
-function fixture() {
+function fixture(actor = { trang_thai: 'active', vai_tro: { ten_vai_tro: 'staff' } }) {
   const session = {
     id_phien_diem_danh: 4, loai_diem_danh: 'check_in', trang_thai: 'closed',
     thoi_gian_bat_dau: new Date(Date.now() - 60000), thoi_gian_ket_thuc: new Date(Date.now() - 1000),
@@ -20,7 +20,7 @@ function fixture() {
   const writes = [];
   const tx = {
     $queryRaw: async () => [{ id_chi_tiet_hoat_dong: 2 }],
-    nguoi_dung: { findUnique: async () => ({ trang_thai: 'active', vai_tro: { ten_vai_tro: 'staff' } }) },
+    nguoi_dung: { findUnique: async () => actor },
     hoat_dong: { findFirst: async () => activity },
     ket_qua_diem_danh: { create: async ({ data }) => {
       writes.push(data);
@@ -34,11 +34,44 @@ function fixture() {
     if (user.disabled) throw new Error('inactive');
   } };
   const service = new AttendanceService(tx, auth);
-  const read = () => service.readResults(owner, 3);
+  const read = (user = owner) => service.readResults(user, 3);
   const add = (revision, extra = {}, user = owner) =>
     service.addResult(user, 3, { registrationId: 8, type: 'check_in', revision, ...extra });
   return { activity, row, session, writes, read, add };
 }
+
+test('school-wide results are read-only for active officers and non-owner staff', async () => {
+  for (const role of ['staff', 'can_bo_khoa', 'can_bo_chuc_nang']) {
+    const user = { id: 2, role };
+    const { activity, read, add, writes } = fixture({ trang_thai: 'active', vai_tro: { ten_vai_tro: role } });
+    activity.pham_vi = 'toan_truong';
+    for (const status of ['pending_completed', 'completed']) {
+      activity.trang_thai = status;
+      const result = await read(user);
+      assert.equal(result.items.length, 1);
+      assert.equal(result.items[0].checkIn, false);
+      assert.ok(!('revision' in result) && !('availableTypes' in result) && !('registrationId' in result.items[0]));
+    }
+    activity.trang_thai = 'pending_completed';
+    await assert.rejects(add('invalid', {}, user), { status: 403 });
+    assert.equal(writes.length, 0);
+    for (const scope of ['khoa', 'khoa_hoc', null]) {
+      activity.pham_vi = scope;
+      await assert.rejects(read(user), { status: 403 });
+    }
+  }
+});
+
+test('school-wide results exclude students, administrators, locked accounts and stale roles', async () => {
+  for (const [role, currentRole, status] of [
+    ['sinh_vien', 'sinh_vien', 'active'], ['admin', 'admin', 'active'],
+    ['can_bo_khoa', 'can_bo_khoa', 'locked'], ['staff', 'sinh_vien', 'active'],
+  ]) {
+    const { activity, read } = fixture({ trang_thai: status, vai_tro: { ten_vai_tro: currentRole } });
+    activity.pham_vi = 'toan_truong';
+    await assert.rejects(read({ id: 2, role }), { status: 403 });
+  }
+});
 
 test('manual review adds only a missing result, without fabricated proof or timestamps', async () => {
   const { read, add, writes } = fixture();

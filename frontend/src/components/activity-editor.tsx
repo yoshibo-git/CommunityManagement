@@ -392,12 +392,12 @@ export function ActivityEditor({ actorId, id, openConfiguration = false, savedAc
       </div>
       {id && status}
     </header> : null}
-    <dialog ref={leaveDialog} className="surface face-guide" aria-labelledby="leave-activity-title">
+    <dialog ref={leaveDialog} className={`surface ${styles.leaveDialog}`} aria-labelledby="leave-activity-title" aria-describedby="leave-activity-description">
       <h2 id="leave-activity-title">Hoạt động chưa được lưu</h2>
-      <p>Nếu rời trang, các thay đổi chưa lưu có thể bị mất.</p>
-      <div className="face-guide-actions">
-        <button type="button" className="button button-outline" onClick={() => leaveDialog.current?.close()}>Tiếp tục chỉnh sửa</button>
-        <button type="button" className="button button-primary" onClick={() => {
+      <p id="leave-activity-description">Nếu rời trang, các thay đổi chưa lưu có thể bị mất.</p>
+      <div className={styles.leaveActions}>
+        <button type="button" className="button" onClick={() => leaveDialog.current?.close()}>Tiếp tục chỉnh sửa</button>
+        <button type="button" className="button" onClick={() => {
           const target = leaveTarget.current;
           leaveDialog.current?.close();
           if (!target) return;

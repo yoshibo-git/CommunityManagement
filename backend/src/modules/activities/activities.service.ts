@@ -230,10 +230,11 @@ export class ActivitiesService implements OnApplicationBootstrap, OnModuleDestro
   async reviews(user: Principal) {
     if (user.role !== 'staff' && user.role !== 'can_bo_chuc_nang' && user.role !== 'can_bo_khoa') throw new ForbiddenException();
     const where: Prisma.yeu_cau_duyet_hoat_dongWhereInput = user.role === 'staff' ? { id_nguoi_gui: user.id } : { id_nguoi_gui: { not: user.id } };
+    let canReview = false;
     if (user.role !== 'staff') {
       const officer = await this.prisma.nguoi_dung.findUnique({ where: { id_nguoi_dung: user.id }, include: { vai_tro: true } });
       if (!officer || officer.trang_thai !== 'active' || officer.vai_tro.ten_vai_tro !== user.role) throw new ForbiddenException();
-      const canReview = canReviewActivity(officer, { pham_vi: user.role === 'can_bo_khoa' ? 'khoa' : 'toan_truong', id_khoa: officer.id_khoa });
+      canReview = canReviewActivity(officer, { pham_vi: user.role === 'can_bo_khoa' ? 'khoa' : 'toan_truong', id_khoa: officer.id_khoa });
       if (!canReview && (user.role === 'can_bo_khoa' || officer.id_phong_ban === ctsvDepartmentCode)) throw new ForbiddenException();
       const history = { trang_thai: { in: ['approved', 'rejected'] }, ...(!canReview && { thoi_gian_xu_ly: { not: null } }), ...linkedReviewHistory(user.id) };
       if (user.role === 'can_bo_khoa') {
@@ -260,14 +261,19 @@ export class ActivitiesService implements OnApplicationBootstrap, OnModuleDestro
     }
     const reviews = await this.prisma.yeu_cau_duyet_hoat_dong.findMany({
       where, orderBy: { id_yeu_cau_duyet: 'desc' },
-      select: { id_yeu_cau_duyet: true, id_hoat_dong: true, lan_gui: true, trang_thai: true, thoi_gian_gui: true, anh_chup_ho_so: true },
+      select: { id_yeu_cau_duyet: true, id_hoat_dong: true, lan_gui: true, trang_thai: true, thoi_gian_gui: true, anh_chup_ho_so: true,
+        hoat_dong: canReview && { select: { trang_thai: true } } },
     });
-    return reviews.map(({ anh_chup_ho_so, ...review }) => {
+    return reviews.map(({ anh_chup_ho_so, hoat_dong, ...review }) => {
       const { row, savedDetail } = anh_chup_ho_so as {
-        row: { ten_hoat_dong: string };
-        savedDetail?: { thoi_gian_bat_dau: string; thoi_gian_ket_thuc: string } | null;
+        row: { ten_hoat_dong: string; id_de_xuat?: number | null; pham_vi: string };
+        savedDetail?: { thoi_gian_bat_dau: string; thoi_gian_ket_thuc: string; dia_diem: string } | null;
       };
-      return { ...review, external: (row as { id_de_xuat?: number | null }).id_de_xuat != null, name: row.ten_hoat_dong, startAt: savedDetail?.thoi_gian_bat_dau ?? null, endAt: savedDetail?.thoi_gian_ket_thuc ?? null };
+      const unitApproval = canReview && review.trang_thai === 'approved' &&
+        (user.role === 'can_bo_khoa' ? row.pham_vi === 'khoa' : departmentalReviewScopes.includes(row.pham_vi));
+      return { ...review, external: row.id_de_xuat != null, name: row.ten_hoat_dong,
+        startAt: savedDetail?.thoi_gian_bat_dau ?? null, endAt: savedDetail?.thoi_gian_ket_thuc ?? null,
+        ...(unitApproval && { approvedActivity: { status: hoat_dong.trang_thai, location: savedDetail?.dia_diem ?? null } }) };
     });
   }
   async review(user: Principal, id: number) {
