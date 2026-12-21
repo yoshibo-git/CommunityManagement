@@ -147,6 +147,7 @@ export class WorkspaceService {
       activities: records.filter((row) => row.trang_thai !== 'cancelled' ||
         row.yeu_cau_duyet_hoat_dong[0]?.trang_thai !== 'rejected').map((row) => ({
         imageUrl: activityImageUrl(row.id_hoat_dong, row.hinh_anh),
+        ...(isStudentRole(user.role) && user.type === 'student' && { scope: row.pham_vi }),
         id: row.id_hoat_dong, name: row.ten_hoat_dong, status: row.trang_thai, ownerId: user.role === 'staff' ? row.id_nguoi_tao : undefined, description: row.mo_ta,
         reviewedInternal: row.yeu_cau_duyet_hoat_dong.length > 0,
         ...(officer && row.yeu_cau_duyet_hoat_dong[0]?.trang_thai === 'approved' && {

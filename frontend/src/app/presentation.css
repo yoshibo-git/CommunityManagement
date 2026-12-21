@@ -5,15 +5,6 @@
 h1[tabindex="-1"]:focus-visible { outline: none }
 .system-workspace .eyebrow { margin-bottom: 8px }
 .public-entry summary .status-label { justify-self: start }
-.activity-summary-story p { white-space: pre-wrap }
-.activity-summary-logistics { container-type: inline-size; background: var(--canvas); padding: 18px; border-radius: var(--radius) }
-.activity-summary-logistics dl { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; font-variant-numeric: tabular-nums }
-.activity-summary-logistics .span-all { padding-block: 12px; border-block: 1px solid var(--line) }
-.activity-summary-logistics dt { display: flex; align-items: center; gap: 6px }
-.activity-summary-logistics dt svg { width: 16px; height: 16px }
-@container (max-width: 230px) {
-  .activity-summary-logistics dl { grid-template-columns: 1fr }
-}
 .system-workspace > * + * { margin-top: 20px }
 .workspace-heading,.workspace-detail-toolbar,.activity-card-top,.activity-detail-section-heading,.record-register-heading,
 .overview-panel-heading,.assignment-row-heading,.account-tab-toolbar,.department-toolbar,.activity-lightbox-header,
@@ -57,6 +48,13 @@ h1[tabindex="-1"]:focus-visible { outline: none }
   font-weight: 650; color: var(--accent); cursor: pointer; text-decoration: underline; text-underline-offset: .2em; text-align: left;
 }
 :is(.task-detail-trigger,.review-link,.review-attempt-trigger,.admin-table-action):hover,summary:hover .activity-title { text-decoration: underline }
+:root { --waiting-text: #805400; --waiting-bg: #ffe59b; --waiting-ink: #654100 }
+html[data-theme="dark"] { --waiting-text: #ffda71 }
+.status-label:is([data-status=pending_completed],[data-status=pending_review],[data-status=pending_activation],[data-status=pending_faceio]),
+.status-label[data-status=pending]:not(.activity-status-label),
+.activity-status-label[data-review=pending] {
+  color: var(--waiting-ink); background: var(--waiting-bg)
+}
 .status-label,.activity-status-label,.review-status,.activity-points {
   display: inline-flex; align-items: center; gap: 6px; font-size: .84rem; font-weight: 600;
   padding: 4px 10px; border-radius: 20px; background: var(--tint); color: var(--accent)
@@ -74,7 +72,7 @@ h1[tabindex="-1"]:focus-visible { outline: none }
 .workspace-empty { border: 0; padding-block: 40px; background: var(--surface) }
 .workspace-empty > * + * { margin-top: 12px }
 /* Agendas */
-.overview-grid,.profile-layout,.evidence-board,.review-content-grid,.attendance-console,.activity-summary {
+.overview-grid,.profile-layout,.evidence-board,.review-content-grid,.attendance-console {
   display: grid; grid-template-columns: minmax(0,1.7fr) minmax(0,1fr); align-items: start; gap: 22px
 }
 .overview-panel { padding: var(--pad); background: var(--surface) }
@@ -107,11 +105,6 @@ h1[tabindex="-1"]:focus-visible { outline: none }
 .review-workbench .review-decision { margin:0; padding:20px; border-radius:12px; background:var(--surface) }
 .review-attempt-list { display:grid; gap:12px }
 .review-attempt-list li { border-bottom:1px solid var(--line); padding-bottom:12px }
-.editor-index h2 { color:var(--muted); margin-bottom:14px; font-size:1rem }
-.editor-index .evidence-tabs button span { display:grid; place-items:center; width:26px; height:26px; border-radius:50%; background:var(--canvas); color:var(--ink) }
-.editor-index .evidence-tabs [aria-pressed=true] span { background:var(--accent); color:var(--surface) }
-.editor-submit { padding-top:14px; border-top:1px solid var(--line) }
-.activity-documents .activity-plan-upload,.activity-image-upload { padding:12px; border-radius:12px; background:var(--canvas) }
 .attendance-console-qr { background:var(--canvas); border-radius:16px; padding:var(--pad) }
 .attendance-console-qr .attendance-panel-actions { justify-content:center }
 .workspace-table th[scope=row] { position:static }
@@ -147,10 +140,6 @@ h1[tabindex="-1"]:focus-visible { outline: none }
   .accounts-toolbar label:first-child { flex:1.6 1 230px }
   .directory-workbench { gap:20px }
   .directory-workbench .account-tabs { margin:0 }
-  .activity-editor-toolbar { display:flex; flex-wrap:wrap; align-items:end; justify-content:space-between; gap:16px }
-  .editor-submit { border:0; padding:0; text-align:end }
-  .activity-editor-toolbar :is(.evidence-tabs,.activity-card-actions) { display:flex; flex-wrap:wrap; margin-bottom:0 }
-  .activity-editor-toolbar .evidence-tabs button[aria-pressed=true] { box-shadow: inset 0 -3px var(--accent) }
   .task-card { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 6px 24px }
   .task-worklist-action { grid-area: 1 / 2 / 4 / 3; align-self: center }
 }
@@ -160,8 +149,8 @@ h1[tabindex="-1"]:focus-visible { outline: none }
 dt { font-size: .86rem; color: var(--muted) }
 dd { font-weight: 550; margin-top: 4px }
 .profile-contact input { margin-top: 6px }
-.profile-layout > *, .review-detail,.review-overview,.review-support,.review-document-panel,.review-list,.account-creation,.account-import,.directory-workbench,.activity-detail,.activity-summary-story,.activity-summary-logistics,.attendance-station-body,.attendance-console-settings,.attendance-console-qr { display: grid; align-content: start; gap: 16px }
-.task-card,.review-card,.review-history-entry,.record-register,.activity-summary,.attendance-station,.assignment-row {
+.profile-layout > *, .review-detail,.review-overview,.review-support,.review-document-panel,.review-list,.account-creation,.account-import,.directory-workbench,.activity-detail,.attendance-station-body,.attendance-console-settings,.attendance-console-qr { display: grid; align-content: start; gap: 16px }
+.task-card,.review-card,.review-history-entry,.record-register,.attendance-station,.assignment-row {
   background: var(--surface); padding: var(--pad); border-bottom: 1px solid var(--line)
 }
 .task-card-context,.task-worklist-description,.review-description,.post-content { white-space: pre-wrap }
@@ -191,13 +180,36 @@ td :is(input,select) { min-width: 145px }
 .activity-cohort-options label,.location-results button { padding: 10px; text-align: left; width: 100% }
 .activity-cohort-picker,.activity-information-row,.activity-scope-fields { grid-column: 1/-1 }
 .activity-information-row > .field { flex: 1 1 210px }
-.activity-editor-toolbar { margin-bottom: 16px }
 .editor-fields > legend { background: var(--surface); padding: 6px 10px; border-radius: 8px }
 /* Media and attendance */
 .activity-media { position: relative; display: grid; place-items: center; width: min(100%,360px); aspect-ratio: 16/9; background: var(--tint); border-radius: 12px; overflow: hidden; color: var(--accent) }
 .activity-media img { position: absolute; width: 100%; height: 100%; object-fit: cover }
 .activity-media-view { position: absolute; bottom: 5px; right: 5px; background: #102744ea; color: white; padding: 4px 8px; min-height: 32px }
 dialog > * + * { margin-top: 18px }
+dialog.surface[open]:has(> h2:first-child + .dialog-close-button) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 44px;
+  column-gap: 12px;
+  align-items: start;
+}
+dialog.surface > h2:first-child:has(+ .dialog-close-button) {
+  align-self: center;
+  overflow-wrap: anywhere;
+}
+dialog.surface > h2:first-child + .dialog-close-button { margin: 0 }
+dialog.surface > h2:first-child + .dialog-close-button ~ * { grid-column: 1 / -1; min-width: 0 }
+dialog.surface > .face-guide-actions,
+dialog.surface > form > .face-guide-actions {
+  justify-content: flex-end;
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+  margin-bottom: 0;
+}
+dialog.surface > form > .face-guide-actions { margin-top: 0 }
+.ongoing-activity-dialog > p { overflow-wrap: anywhere }
+.ongoing-activity-dialog .face-guide-actions .button { flex: 0 0 auto; min-width: 120px }
+.ongoing-activity-dialog .button[data-action="finalize"] { color: white; background: #087952; border-color: transparent }
+.ongoing-activity-dialog .button[data-action="finalize"]:enabled:hover { background: #065f42 }
 dialog:is(.activity-lightbox,.account-detail-dialog,.department-dialog,.task-detail-dialog) { width: 820px }
 dialog.activity-spreadsheet-dialog { width: 1280px }
 .activity-lightbox-header { border-bottom: 1px solid var(--line); padding-bottom: 12px }
@@ -212,11 +224,7 @@ dialog.activity-spreadsheet-dialog { width: 1280px }
 .map-center-target { position: absolute; z-index: 500; top: 50%; left: 50%; transform: translate(-50%,-50%); width: 18px; height: 18px; border: 3px solid #234ec7; box-shadow: 0 0 0 2px white; border-radius: 50%; pointer-events: none }
 .activity-map-marker span { display: block; width: 28px; height: 28px; border-radius: 50% 50% 0; background: #234ec7; border: 3px solid white; transform: rotate(45deg) }
 @container desk (max-width: 819px) {
-  .overview-grid,.profile-layout,.evidence-board,.review-content-grid,.attendance-console,.activity-summary { grid-template-columns: minmax(0,1fr) }
-  .activity-editor-toolbar .button { flex: 1 1 130px }
-  .editor-index h2 { margin-bottom:8px }
-  .editor-submit { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px }
-  .editor-submit .activity-card-actions { flex:auto; margin:0 }
+  .overview-grid,.profile-layout,.evidence-board,.review-content-grid,.attendance-console { grid-template-columns: minmax(0,1fr) }
   .account-creation .account-create-grid { grid-template-columns:minmax(0,1fr) }
   .accounts-toolbar { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); width:100% }
   .task-worklist-action { margin-top: 12px }
@@ -230,18 +238,7 @@ dialog.activity-spreadsheet-dialog { width: 1280px }
 @container desk (max-width: 480px) {
   .accounts-toolbar { grid-template-columns: minmax(0,1fr) }
   .workspace-table td { padding:10px }
-  .activity-documents .activity-plan-upload,.activity-image-upload { padding:8px }
   .review-document-panel { padding:14px }
-}
-@container desk (min-width: 1050px) {
-  .activity-editor-form[data-section=information] {
-    display:grid;
-    grid-template-columns:minmax(0,1fr) minmax(340px,32%);
-    align-items:start;
-    gap:20px;
-  }
-  .activity-editor-form > .editor-fields { min-width:0; container-type:inline-size }
-  .activity-documents { margin-top:0 }
 }
 .cell-key { display:none }
 @container desk (max-width: 680px) {

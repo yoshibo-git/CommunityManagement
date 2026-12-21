@@ -4,12 +4,10 @@ import { DialogCloseButton } from './dialog-close-button';
 
 import Link from 'next/link';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { ActivityAttendanceResults } from './activity-attendance-results';
-import { OngoingActivityAction } from './ongoing-activity-action';
 import { Icon } from './icon';
 import { SelectField } from './select-field';
 import { useToast } from './toast';
-import { automaticActivityCompletion, formatActivityDay, officerReviewsUrl, titleWithDates, type SystemActivity } from '@/lib/workspace';
+import { formatActivityDay, officerReviewsUrl, titleWithDates } from '@/lib/workspace';
 
 type Review = {
   external?: boolean;
@@ -26,7 +24,7 @@ type Detail = Omit<Review, 'startAt' | 'endAt'> & {
 };
 const labels: Record<string, string> = { pending: 'Chờ xét duyệt', approved: 'Đã duyệt', rejected: 'Từ chối', khoa: 'Khoa', khoa_hoc: 'Khóa học', toan_truong: 'Toàn trường' };
 const date = new Intl.DateTimeFormat('vi-VN', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Asia/Ho_Chi_Minh' });
-const tabs = { publication: 'Duyệt công bố', completion: 'Duyệt hoàn thành', history: 'Lịch sử xét duyệt' } as const;
+const tabs = { publication: 'Duyệt công bố', history: 'Lịch sử xét duyệt' } as const;
 const reviewsUrl = '/system?view=reviews';
 const searchKey = (value: string) => value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/đ/g, 'd');
 const dateKey = (value: string) => formatActivityDay(value).split('/').reverse().join('-');
@@ -54,15 +52,14 @@ function ReviewDocument({ label, name, url }: { label: string; name: string | nu
   </li>;
 }
 
-export function ActivityReviews({ reviewId, officer, historyOnly = false, activities, tab, embedded = false, workspaceNavigation }: {
-  reviewId: number | null; officer: boolean; historyOnly?: boolean; activities: SystemActivity[] | null;
+export function ActivityReviews({ reviewId, officer, historyOnly = false, tab, embedded = false, workspaceNavigation }: {
+  reviewId: number | null; officer: boolean; historyOnly?: boolean;
   tab: keyof typeof tabs; embedded?: boolean; workspaceNavigation?: ReactNode;
 }) {
   const [list, setList] = useState<Review[]>();
   const [search, setSearch] = useState('');
   const [activityDate, setActivityDate] = useState('');
   const [historyStatus, setHistoryStatus] = useState('');
-  const [historyKind, setHistoryKind] = useState('');
   const [item, setItem] = useState<Detail>();
   const [error, setError] = useState('');
   const [reason, setReason] = useState('');
@@ -70,7 +67,6 @@ export function ActivityReviews({ reviewId, officer, historyOnly = false, activi
   const toast = useToast();
   const rejectionDialog = useRef<HTMLDialogElement>(null);
   const [saving, setSaving] = useState(false);
-  const [results, setResults] = useState<number>();
   const attemptsDialog = useRef<HTMLDialogElement>(null);
   const [attemptsOpen, setAttemptsOpen] = useState(false);
   const [attempts, setAttempts] = useState<Review[]>();
@@ -78,7 +74,6 @@ export function ActivityReviews({ reviewId, officer, historyOnly = false, activi
   const activityId = item?.id_hoat_dong;
   const endpoint = '/api/backend/activities/reviews';
   useEffect(() => {
-    if (officer && reviewId === null && tab === 'completion') return;
     const controller = new AbortController();
     void fetch(reviewId === null ? endpoint : `${endpoint}/${reviewId}`, { signal: controller.signal, cache: 'no-store' })
       .then(async (response) => {
@@ -122,20 +117,16 @@ export function ActivityReviews({ reviewId, officer, historyOnly = false, activi
   }
   const history = officer && tab === 'history';
   const keyword = searchKey(search.trim());
-  const filteredHistory = history && !!(keyword || historyStatus || historyKind);
+  const filteredHistory = history && !!(keyword || historyStatus);
   const filteredSchedule = !history && !!(keyword || activityDate);
   function matchesActivity(row: { name: string; startAt: string | null; endAt: string | null }) {
     return searchKey(row.name).includes(keyword) && (!activityDate ||
       (!!row.startAt && dateKey(row.startAt) <= activityDate && dateKey(row.endAt ?? row.startAt) >= activityDate));
   }
-  const completionActivities = activities?.filter(matchesActivity);
-  const completedHistory = history && historyKind !== 'publication' && (!historyStatus || historyStatus === 'completed')
-    ? completionActivities ?? [] : [];
   const seenActivities = new Set<number>();
   const visibleReviews = list?.filter((row) => {
     if (!officer) return true;
     if (!history) return row.trang_thai === 'pending' && matchesActivity(row);
-    if (historyKind === 'completion') return false;
     if (!['approved', 'rejected'].includes(row.trang_thai) || seenActivities.has(row.id_hoat_dong)) return false;
     seenActivities.add(row.id_hoat_dong);
     return (!historyStatus || row.trang_thai === historyStatus) && searchKey(row.name).includes(keyword);
@@ -152,41 +143,21 @@ export function ActivityReviews({ reviewId, officer, historyOnly = false, activi
           <Link key={key} className="button button-outline" aria-current={tab === key ? 'page' : undefined}
             href={key === 'publication' ? reviewsUrl : `${reviewsUrl}&tab=${key}`}>{tabs[key]}</Link>)}
       </nav>}
-      {officer && (tab !== 'completion' || (!automaticActivityCompletion && activities !== null)) && <div className={`workspace-toolbar${history ? ' review-history-filters' : ''}`} role="group" aria-label={history ? 'Bộ lọc lịch sử xét duyệt' : 'Bộ lọc hoạt động xét duyệt'}>
+      {officer && <div className={`workspace-toolbar${history ? ' review-history-filters' : ''}`} role="group" aria-label={history ? 'Bộ lọc lịch sử xét duyệt' : 'Bộ lọc hoạt động xét duyệt'}>
         <label className="field">Tìm hoạt động
           <input type="search" placeholder="Nhập tên hoạt động" value={search} onChange={(event) => setSearch(event.target.value)} />
         </label>
-        {history ? <>{!embedded && <label className="field">Loại xét duyệt
-          <SelectField value={historyKind} onChange={(event) => { setHistoryKind(event.target.value); setHistoryStatus(''); }}>
-            <option value="">Tất cả loại</option>
-            <option value="publication">Công bố</option>
-            <option value="completion">Hoàn thành</option>
-          </SelectField>
-        </label>}<label className="field">Trạng thái duyệt
+        {history ? <label className="field">Trạng thái duyệt
           <SelectField value={historyStatus} onChange={(event) => setHistoryStatus(event.target.value)}>
             <option value="">Tất cả</option>
-            {historyKind !== 'completion' && <><option value="approved">{labels.approved}</option>
-            <option value="rejected">{labels.rejected}</option></>}
-            {!embedded && historyKind !== 'publication' && <option value="completed">Đã hoàn thành</option>}
+            <option value="approved">{labels.approved}</option>
+            <option value="rejected">{labels.rejected}</option>
           </SelectField>
-        </label></> : <label className="field">Ngày tổ chức
+        </label> : <label className="field">Ngày tổ chức
           <input type="date" value={activityDate} onChange={(event) => setActivityDate(event.target.value)} />
         </label>}
       </div>}
-      {officer && tab === 'completion' ? (
-        automaticActivityCompletion ? <div className="surface workspace-empty"><p role="status">Dịch vụ xác nhận hoàn thành tạm thời không khả dụng.</p></div>
-        : completionActivities?.length ? <ul className="review-list">{completionActivities.map((activity) => <li className="surface review-card" key={activity.id}>
-          <div className="review-card-title"><h2>{titleWithDates(activity.name, activity.startAt, activity.endAt)}</h2><span className="status-label review-status" data-status="pending">Chờ hoàn thành</span></div>
-          {activity.reviewSubmission && <ReviewSubmission {...activity.reviewSubmission} publication />}
-          {activity.endAt && <p className="field-hint">Kết thúc {date.format(new Date(activity.endAt))}</p>}
-          <div className="activity-card-actions">
-          <button className="button button-outline" type="button" aria-expanded={results === activity.id} onClick={() => setResults(results === activity.id ? undefined : activity.id)}>Kết quả điểm danh</button>
-          <OngoingActivityAction activity={activity} action="finalize" enabled />
-          </div>
-          {results === activity.id && <ActivityAttendanceResults activityId={activity.id} />}
-        </li>)}</ul> : <div className="surface workspace-empty"><p role="status">{activities === null ? 'Tài khoản chưa có quyền duyệt hoàn thành.' :
-          filteredSchedule ? 'Không tìm thấy hoạt động phù hợp.' : 'Chưa có hoạt động chờ duyệt hoàn thành.'}</p></div>
-      ) : visibleReviews || completedHistory.length ? (visibleReviews?.length || completedHistory.length) ? <ul className="review-list" data-history={history}>{visibleReviews?.map((row) => <li key={`publication:${row.id_yeu_cau_duyet}`}>
+      {visibleReviews ? visibleReviews.length ? <ul className="review-list" data-history={history}>{visibleReviews?.map((row) => <li key={`publication:${row.id_yeu_cau_duyet}`}>
         {history ? <Link className="surface review-card review-link review-history-entry" href={`${embedded ? officerReviewsUrl + '&tab=history&' : '/system?'}review=${row.id_yeu_cau_duyet}`}>
           <div className="review-history-summary">
             <h2>{titleWithDates(row.name, row.startAt, row.endAt)} · Công bố</h2>
@@ -198,13 +169,6 @@ export function ActivityReviews({ reviewId, officer, historyOnly = false, activi
           <ReviewSubmission attempt={row.lan_gui} sentAt={row.thoi_gian_gui} />
         </Link>}
       </li>)}
-        {completedHistory.map((activity) => <li className="surface review-card review-history-entry" key={`completion:${activity.id}`}>
-          <div className="review-history-summary">
-            <h2>{titleWithDates(activity.name, activity.startAt, activity.endAt)} · Hoàn thành</h2>
-            {activity.endAt && <p className="field-hint">Kết thúc · <time dateTime={activity.endAt}>{date.format(new Date(activity.endAt))}</time></p>}
-          </div>
-          <span className="status-label review-status" data-status="completed">Đã hoàn thành</span>
-        </li>)}
       </ul> : <div className="surface workspace-empty"><p role="status">{filteredHistory || filteredSchedule ? 'Không tìm thấy hồ sơ phù hợp.' :
         officer && tab === 'publication' ? 'Chưa có hồ sơ chờ duyệt công bố.' : 'Chưa có hồ sơ xét duyệt.'}</p></div>
         : !error && <p role="status">Đang tải hồ sơ…</p>}

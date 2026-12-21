@@ -36,7 +36,7 @@ export default async function SystemPage({ searchParams }: { searchParams: Promi
       </div>;
     }
     if (user.role === 'staff' && typeof query.review === 'string' && /^[1-9]\d*$/.test(query.review) && Number(query.review) <= 4294967295) {
-      return <ActivityReviews tab="publication" officer={false} reviewId={Number(query.review)} activities={null} />;
+      return <ActivityReviews tab="publication" officer={false} reviewId={Number(query.review)} />;
     }
     if (user.role === 'staff' && query.view !== 'officer') redirect('/system?view=activities');
     notFound();
@@ -73,7 +73,11 @@ export default async function SystemPage({ searchParams }: { searchParams: Promi
     if (id !== null && query.action === 'publish') redirect(`/system?view=activities&activity=${id}`);
     const proposalId = typeof query.proposal === 'string' && /^[1-9]\d*$/.test(query.proposal) ? Number(query.proposal) : undefined;
     if (query.proposal !== undefined && (id !== null || !proposalId || proposalId > 4294967295)) notFound();
-    return <ActivityEditor proposalId={proposalId} key={`${data.user.id}:${query.editor}:${proposalId ?? ""}`} actorId={data.user.id} id={id}
+    const retry = typeof query.retry === 'string' ? data.activities.find(a => String(a.id) === query.retry) : undefined;
+    if (query.retry !== undefined && (id !== null || proposalId || !retry || retry.ownerId !== data.user.id ||
+      retry.status !== 'draft' || retry.external !== false || retry.reviewStatus !== 'rejected' ||
+      !retry.startAt || !(Date.parse(retry.startAt) <= Date.parse(data.serverTime)))) notFound();
+    return <ActivityEditor proposalId={proposalId} retryId={retry?.id} key={`${data.user.id}:${query.editor}:${proposalId ?? ""}:${retry?.id ?? ""}`} actorId={data.user.id} id={id}
       openConfiguration={query.tab === 'configuration'} savedActivity={data.activities.find((activity) => activity.id === id && activity.ownerId === data.user.id)}
       serverTime={data.serverTime} />;
   }
@@ -97,7 +101,7 @@ export default async function SystemPage({ searchParams }: { searchParams: Promi
   if (activityId !== null) {
     const activity = data.activities.find((item) => item.id === activityId);
     if (!Number.isSafeInteger(activityId) || !activity) notFound();
-    if (data.user.role === 'staff' && view === 'attendance' && !isStaffAttendanceActivity(activity)) notFound();
+    if (data.user.role === 'staff' && view === 'attendance' && !isStaffAttendanceActivity(activity, Date.parse(data.serverTime))) notFound();
     if (query.qr !== undefined) {
       if (!isStudentRole(data.user.role) || view !== 'activities' || typeof query.qr !== 'string' ||
         !/^[A-Za-z0-9_-]{1,480}\.[A-Za-z0-9_-]{43}$/.test(query.qr)) notFound();
@@ -124,9 +128,10 @@ export default async function SystemPage({ searchParams }: { searchParams: Promi
       }
     }
   }
-  const showUpcoming = data.user.role === 'staff' && view === 'activities' && query.group === 'upcoming';
+  const staffGroup = data.user.role === 'staff' && view === 'activities' &&
+    (query.group === 'upcoming' || query.group === 'review' || query.group === 'completed') ? query.group : 'all';
   const registeredOnly = isStudentRole(data.user.role) && view === 'activities' && query.group === 'registered';
   const accountCategory = query.category === 'faculties' ? 'Khoa và phòng ban' : query.category === 'points' ? 'Điểm hoạt động' : 'Tài khoản';
-  return <UserWorkspace key={`${view}:${activityId}:${showUpcoming}:${registeredOnly}`} data={data} view={view as WorkspaceView}
-    activityId={activityId} showUpcoming={showUpcoming} registeredOnly={registeredOnly} accountCategory={accountCategory} attendanceProof={attendanceProof} />;
+  return <UserWorkspace key={`${view}:${activityId}:${staffGroup}:${registeredOnly}`} data={data} view={view as WorkspaceView}
+    activityId={activityId} staffGroup={staffGroup} registeredOnly={registeredOnly} accountCategory={accountCategory} attendanceProof={attendanceProof} />;
 }

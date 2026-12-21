@@ -64,7 +64,7 @@ async function forward(request: NextRequest, context: { params: Promise<{ path: 
     /^activities\/[1-9]\d*\/attendance-test\/(face|gps)$/.test(path);
   const studentAttendance = request.method === 'POST' && /^activities\/[1-9]\d*\/attendance\/(prepare|face|gps|confirm)$/.test(path);
   const update = (['PATCH', 'DELETE'].includes(request.method) && /^activities\/[1-9]\d*$/.test(path)) ||
-    (request.method === 'PATCH' && /^activities\/[1-9]\d*\/attendance-sessions$/.test(path));
+    (request.method === 'PATCH' && /^activities\/[1-9]\d*\/(?:attendance-sessions|attendance-review)$/.test(path));
   const account = (['GET', 'PATCH'].includes(request.method) && /^users\/[1-9]\d{0,9}$/.test(path)) ||
     (request.method === 'POST' && /^users\/[1-9]\d{0,9}\/(?:lock|unlock)$/.test(path));
   const notificationRead = request.method === 'POST' && /^notifications\/[1-9]\d*\/read$/.test(path);

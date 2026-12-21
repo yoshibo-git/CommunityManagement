@@ -395,8 +395,13 @@ test('officer tabs, permissions and notification deep links use only the require
   await expect(page.getByRole('heading', { name: 'Điều phối' })).toBeVisible();
   const beforeCompletion = requests.length;
   await page.goto(root + workspace + '&section=reviews&tab=completion');
-  await expect(page.getByText('Chức năng duyệt hoàn thành hoạt động hiện đang tạm dừng và chưa hỗ trợ xử lý hồ sơ.')).toBeVisible();
-  assert.ok(requests.slice(beforeCompletion).every(({ path }) => ['auth/session', 'notifications'].includes(path)));
+  await expect(page.getByRole('heading', { name: 'Hồ sơ đang chờ' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Duyệt hoàn thành' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Chốt điểm' })).toHaveCount(0);
+  const fallbackRequests = requests.slice(beforeCompletion);
+  assert.equal(fallbackRequests.filter(({ path }) => path === 'activities/reviews').length, 1);
+  assert.ok(fallbackRequests.every(({ path, method }) =>
+    method === 'GET' && ['auth/session', 'notifications', 'activities/reviews'].includes(path)));
   await page.getByRole('navigation', { name: 'Điều hướng workspace' }).getByRole('link', { name: 'Lịch sử xét duyệt' }).click();
   await expect(page.getByRole('heading', { name: /Hồ sơ công bố đã xử lý/ })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Hồ sơ đang chờ' })).toHaveCount(0);

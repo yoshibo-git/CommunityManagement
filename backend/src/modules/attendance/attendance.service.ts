@@ -279,10 +279,10 @@ export class AttendanceService {
     await tx.$queryRaw`SELECT id_chi_tiet_hoat_dong FROM chi_tiet_hoat_dong WHERE id_chi_tiet_hoat_dong = ${detailId} FOR UPDATE`;
     const now = new Date();
     const checkout = await tx.phien_diem_danh.findFirst({ where: {
-      id_chi_tiet_hoat_dong: detailId, loai_diem_danh: 'check_out', trang_thai: 'open',
-      thoi_gian_bat_dau: { lte: now }, thoi_gian_ket_thuc: { gt: now },
+      id_chi_tiet_hoat_dong: detailId, loai_diem_danh: 'check_out',
+      trang_thai: { in: ['open', 'scheduled', 'scheduled_reopen'] }, thoi_gian_ket_thuc: { gt: now },
     }, select: { id_phien_diem_danh: true } });
-    if (checkout) throw new ConflictException({ code: 'STATE_CONFLICT', message: 'Phiên Check-out đang mở. Vui lòng chờ phiên kết thúc.' });
+    if (checkout) throw new ConflictException({ code: 'STATE_CONFLICT', message: 'Phiên Check-out đang mở hoặc đã lên lịch. Vui lòng chờ phiên kết thúc.' });
   }
 
   async readResults(user: Principal, id: number) {
@@ -290,30 +290,90 @@ export class AttendanceService {
     if (!Number.isSafeInteger(id) || id < 1 || id > 4294967295) throw new BadRequestException();
 
     const officer = await this.prisma.nguoi_dung.findUnique({ where: { id_nguoi_dung: user.id }, include: { vai_tro: true } });
-    const activity = await this.prisma.hoat_dong.findFirst({
+    const { activity, revision, sessions } = await this.reviewSnapshot(this.prisma, id);
+    if (!officer || officer.trang_thai !== 'active' || (user.role === 'staff'
+      ? officer.vai_tro.ten_vai_tro !== 'staff' || activity.id_nguoi_tao !== user.id
+      : !canFinalizeActivity(officer, activity))) throw new ForbiddenException();
+    const editable = user.role === 'staff' && sessions.length > 0;
+    return {
+      ...(editable && { revision, availableTypes: sessions.map(session => session.loai_diem_danh) }),
+      items: activity.dang_ky_hoat_dong.map(row => ({
+        ...(editable && row.trang_thai === 'registered' && { registrationId: row.id_dang_ky }),
+        username: row.nguoi_dung.ten_dang_nhap,
+        name: row.nguoi_dung.ho_ten,
+        faculty: row.nguoi_dung.khoa?.ten_khoa ?? null,
+        checkIn: row.ket_qua_diem_danh.some(result => result.phien_diem_danh.loai_diem_danh === 'check_in'),
+        checkOut: row.ket_qua_diem_danh.some(result => result.phien_diem_danh.loai_diem_danh === 'check_out'),
+      })),
+    };
+  }
+
+  private async reviewSnapshot(tx: TransactionContext, id: number) {
+    const activity = await tx.hoat_dong.findFirst({
       where: { id_hoat_dong: id, trang_thai: { in: ['progress', 'pending_issues', 'issues', 'pending_completed', 'completed', 'cancelled'] } },
-      select: { pham_vi: true, id_khoa: true, id_nguoi_tao: true, trang_thai: true, dang_ky_hoat_dong: {
+      select: { pham_vi: true, id_khoa: true, id_nguoi_tao: true, trang_thai: true,
+        chi_tiet_hoat_dong: { select: { thoi_gian_ket_thuc: true, phien_diem_danh: {
+          orderBy: { id_phien_diem_danh: 'asc' },
+          select: { id_phien_diem_danh: true, loai_diem_danh: true, trang_thai: true,
+            thoi_gian_bat_dau: true, thoi_gian_ket_thuc: true },
+        } } },
+        dang_ky_hoat_dong: {
         orderBy: { nguoi_dung: { ten_dang_nhap: 'asc' } },
         select: {
+          id_dang_ky: true, trang_thai: true,
           nguoi_dung: { select: { ten_dang_nhap: true, ho_ten: true, khoa: { select: { ten_khoa: true } } } },
           ket_qua_diem_danh: {
             where: { phien_diem_danh: { chi_tiet_hoat_dong: { id_hoat_dong: id } } },
-            select: { phien_diem_danh: { select: { loai_diem_danh: true } } },
+            orderBy: { id_ket_qua: 'asc' },
+            select: { id_ket_qua: true, phien_diem_danh: { select: { loai_diem_danh: true } } },
           },
         },
       } },
     });
     if (!activity) throw new NotFoundException();
-    if (!officer || officer.trang_thai !== 'active' || (user.role === 'staff'
-      ? officer.vai_tro.ten_vai_tro !== 'staff' || activity.id_nguoi_tao !== user.id
-      : !canFinalizeActivity(officer, activity))) throw new ForbiddenException();
-    return { items: activity.dang_ky_hoat_dong.map(({ nguoi_dung: student, ket_qua_diem_danh: results }) => ({
-      username: student.ten_dang_nhap,
-      name: student.ho_ten,
-      faculty: student.khoa?.ten_khoa ?? null,
-      checkIn: results.some(({ phien_diem_danh }) => phien_diem_danh.loai_diem_danh === 'check_in'),
-      checkOut: results.some(({ phien_diem_danh }) => phien_diem_danh.loai_diem_danh === 'check_out'),
-    })) };
+    const revision = createHash('sha256').update(JSON.stringify([id, activity])).digest('hex');
+    const detail = activity.chi_tiet_hoat_dong;
+    const now = Date.now();
+    const day = 86400000;
+    const offset = 7 * 3600000;
+    const deadline = detail && (Math.floor((detail.thoi_gian_ket_thuc.getTime() + offset) / day) + 2) * day - offset;
+    const sessions = activity.trang_thai === 'pending_completed' && detail && deadline && now < deadline
+      ? detail.phien_diem_danh.filter(session => session.thoi_gian_bat_dau.getTime() <= now &&
+          (session.thoi_gian_ket_thuc.getTime() <= now || ['closed', 'manually_closed', 'locked'].includes(session.trang_thai)))
+      : [];
+    return { activity, revision, sessions };
+  }
+
+  async addResult(user: Principal, id: number, input: { registrationId: number; type: 'check_in' | 'check_out'; revision: string }) {
+    if (user.role !== 'staff') throw new ForbiddenException();
+    if (!Number.isSafeInteger(id) || id < 1 || id > 4294967295) throw new BadRequestException();
+    return this.prisma.runInTransaction(async tx => {
+      await this.auth.lockForWrite(tx, user, 'staff');
+      await tx.$queryRaw`SELECT id_hoat_dong FROM hoat_dong WHERE id_hoat_dong = ${id} FOR UPDATE`;
+      const [detail] = await tx.$queryRaw<{ id_chi_tiet_hoat_dong: number }[]>`
+        SELECT id_chi_tiet_hoat_dong FROM chi_tiet_hoat_dong WHERE id_hoat_dong = ${id} FOR UPDATE`;
+      if (!detail) throw new NotFoundException();
+      await tx.$queryRaw`SELECT id_phien_diem_danh FROM phien_diem_danh
+        WHERE id_chi_tiet_hoat_dong = ${detail.id_chi_tiet_hoat_dong} ORDER BY id_phien_diem_danh FOR UPDATE`;
+      await tx.$queryRaw`SELECT id_dang_ky FROM dang_ky_hoat_dong WHERE id_hoat_dong = ${id} ORDER BY id_dang_ky FOR UPDATE`;
+      await tx.$queryRaw`SELECT k.id_ket_qua FROM ket_qua_diem_danh k JOIN dang_ky_hoat_dong d ON d.id_dang_ky = k.id_dang_ky
+        WHERE d.id_hoat_dong = ${id} ORDER BY k.id_ket_qua FOR UPDATE`;
+      const { activity, revision, sessions } = await this.reviewSnapshot(tx, id);
+      if (activity.id_nguoi_tao !== user.id) throw new ForbiddenException();
+      if (revision !== input.revision) {
+        throw new ConflictException({ code: 'REVIEW_STALE', message: 'Kết quả đã thay đổi. Vui lòng kiểm tra lại.' });
+      }
+      const session = sessions.find(s => s.loai_diem_danh === input.type);
+      const row = activity.dang_ky_hoat_dong.find(r => r.id_dang_ky === input.registrationId);
+      if (!session || !row || row.trang_thai !== 'registered' ||
+          row.ket_qua_diem_danh.some(result => result.phien_diem_danh.loai_diem_danh === input.type)) {
+        throw new ConflictException({ code: 'STATE_CONFLICT', message: 'Không thể bổ sung lượt điểm danh này.' });
+      }
+      await tx.ket_qua_diem_danh.create({ data: {
+        id_phien_diem_danh: session.id_phien_diem_danh, id_dang_ky: row.id_dang_ky,
+      } });
+      return { recorded: true };
+    });
   }
 
   private async lockConfigurableActivity(tx: TransactionContext, user: Principal, id: number, type: SessionConfiguration['type']) {

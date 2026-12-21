@@ -11,7 +11,12 @@
 .dialog > header strong { color:var(--accent); font-size:.8rem; text-transform:uppercase; letter-spacing:.05em }
 .dialog > header h2 { font-size:1.16rem; margin-top:5px; overflow-wrap:anywhere }
 .dialog > header button { margin:-6px -8px 0 0 }
-.dialog .station { margin:0; padding:0 var(--pad) var(--pad); container-type:inline-size }
+.station { container-type:inline-size; min-width:0 }
+.dialog .station { margin:0; padding:0 var(--pad) var(--pad) }
+.inline { padding:clamp(16px,2vw,28px); border:1px solid var(--line); border-radius:18px; background:var(--surface) }
+.inline h2 { margin:0 0 18px }
+.inline > header { flex-wrap:wrap }
+.inline .action { width:min(100%,360px); justify-self:end }
 .station > header { padding-bottom:20px; gap:6px }
 .station [role=timer] { color:var(--muted); font-size:.88rem; text-align:right; margin-left:auto }
 .station [role=timer] strong { color:var(--ink); font-variant-numeric:tabular-nums; white-space:nowrap }

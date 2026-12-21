@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useRef, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Icon } from './icon';
@@ -8,7 +8,12 @@ import { useAuth } from './auth-context';
 import { FaceEnrollment } from './face-enrollment';
 import { useToast } from './toast';
 
+const subscribe = () => () => {};
+const readSecureContext = () => window.isSecureContext;
+const beforeHydration = () => null;
+
 export function LoginForm() {
+  const secure = useSyncExternalStore(subscribe, readSecureContext, beforeHydration);
   const router = useRouter();
   const { reload } = useAuth();
   const [showPassword, setShowPassword] = useState(false);
@@ -22,9 +27,9 @@ export function LoginForm() {
       <Link className="icon-button" href="/" aria-label="Quay về trang chủ" title="Quay về trang chủ"><Icon name="chevronDown" /></Link>
       <h1>Đăng nhập - Sử dụng tài khoản do nhà trường cấp</h1>
     </div>
-    <form aria-label="Đăng nhập" onSubmit={async (event) => {
+    <form method="post" aria-label="Đăng nhập" onSubmit={async (event) => {
       event.preventDefault();
-      if (pending) return;
+      if (!secure || pending) return;
       setPending(true);
       const form = new FormData(event.currentTarget);
       try {
@@ -46,9 +51,11 @@ export function LoginForm() {
       } catch { toast('error', 'Không thể kết nối dịch vụ đăng nhập. Vui lòng thử lại.'); }
       finally { setPending(false); }
     }}>
-      <div className="field"><label htmlFor="username">Mã số định danh</label><div className="auth-input"><Icon name="user" /><input id="username" name="username" autoComplete="username" maxLength={100} placeholder="Nhập mã số định danh" required disabled={pending} /></div></div>
-      <div className="field"><label htmlFor="password">Mật khẩu</label><div className="password-input auth-input"><Icon name="shield" /><input ref={password} id="password" name="password" type={showPassword ? 'text' : 'password'} autoComplete="current-password" placeholder="Nhập mật khẩu" required disabled={pending} /><button className="icon-button" type="button" onClick={() => setShowPassword((visible) => !visible)} aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'} aria-pressed={showPassword}><Icon name={showPassword ? 'eyeOff' : 'eye'} /></button></div></div>
-      <button className="button button-primary full-width" type="submit" disabled={pending}>{pending ? 'Đang đăng nhập…' : 'Đăng nhập'}</button>
+      <noscript>Vui lòng bật JavaScript để đăng nhập.</noscript>
+      {secure === false && <p role="alert">Vui lòng mở trang qua HTTPS để đăng nhập, sử dụng camera và định vị.</p>}
+      <div className="field"><label htmlFor="username">Mã số định danh</label><div className="auth-input"><Icon name="user" /><input id="username" name="username" autoComplete="username" maxLength={100} placeholder="Nhập mã số định danh" required disabled={!secure || pending} /></div></div>
+      <div className="field"><label htmlFor="password">Mật khẩu</label><div className="password-input auth-input"><Icon name="shield" /><input ref={password} id="password" name="password" type={showPassword ? 'text' : 'password'} autoComplete="current-password" placeholder="Nhập mật khẩu" required disabled={!secure || pending} /><button className="icon-button" type="button" onClick={() => setShowPassword((visible) => !visible)} aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'} aria-pressed={showPassword}><Icon name={showPassword ? 'eyeOff' : 'eye'} /></button></div></div>
+      <button className="button button-primary full-width" type="submit" disabled={!secure || pending}>{pending ? 'Đang đăng nhập…' : 'Đăng nhập'}</button>
     </form>
     <button type="button" className="button auth-recovery" onClick={() => toast('info', 'Hệ thống đang cập nhật. Vui lòng thử lại sau.')}>Quên mật khẩu?</button>
   </div>

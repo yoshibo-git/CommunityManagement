@@ -4,6 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev -p 3001",
+    "dev:https": "next dev -p 3001 --experimental-https --experimental-https-key node_modules/.cache/cm-lan/server.key --experimental-https-cert node_modules/.cache/cm-lan/server.pem",
     "build": "next build",
     "start": "next start -p 3001",
     "typecheck": "next typegen && tsc --noEmit --incremental false",

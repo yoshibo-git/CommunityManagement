@@ -1,6 +1,6 @@
 import { ProposalsService } from '../proposals/proposals.service';
 import { hasPublicActivityEvidence, publicActivityEligibility, publicActivityEvidence } from './public-activity-policy';
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, ServiceUnavailableException, UnauthorizedException, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, UnauthorizedException, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { beforeRegistrationDeadline, canPublishBeforeStart } from '../../common/registration-deadline';
 import { taskDeadline } from '../../common/task-deadline';
@@ -13,7 +13,7 @@ import { AttendanceService } from '../attendance/attendance.service';
 import type { DraftDto } from './activities.controller';
 import { activityImageName, activityImageUrl, discardActivityImage, readActivityImage, readTaskEvidence, storeActivityImage, storeTaskEvidence, taskEvidenceLimit, type ActivityImageUpload } from './activity-image';
 import { activityPlanName, activityPlanUrl, readActivityPlan, storeActivityPlan } from './activity-image';
-import { canFinalizeActivity, canReviewActivity, ctsvDepartmentCode, departmentReviewPositions, facultyReviewPositions, studentActivityScope, usesFacultyReview } from './activity-scope';
+import { canReviewActivity, ctsvDepartmentCode, departmentReviewPositions, facultyReviewPositions, studentActivityScope, usesFacultyReview } from './activity-scope';
 import { planLookupKey, readActivityPlanFields, readActivitySpreadsheet } from './activity-plan-import';
 
 const revision = (row: unknown) => createHash('sha256').update(JSON.stringify(row)).digest('hex');
@@ -45,18 +45,16 @@ async function replaceDraftAssignments(tx: Prisma.TransactionClient, detailId: n
     ten_nhiem_vu: task.name.trim(), mo_ta_nhiem_vu: task.description?.trim() || null, loai_nhiem_vu: task.type, trang_thai: 'assigned',
   })) });
 }
-const automaticCompletion = true;
-
-const dueCompletion = (now: Date): Prisma.hoat_dongWhereInput => ({
-  trang_thai: 'pending_completed',
-  chi_tiet_hoat_dong: {
-    thoi_gian_ket_thuc: { lte: now },
-    phien_diem_danh: {
-      some: { loai_diem_danh: 'check_out' },
-      none: { loai_diem_danh: 'check_out', thoi_gian_ket_thuc: { gt: now } },
-    },
-  },
-});
+function dueCompletion(now: Date): Prisma.hoat_dongWhereInput {
+  const day = 86400000;
+  const offset = 7 * 3600000;
+  // At midnight D+2 in Vietnam, include all activities ending before midnight D+1.
+  const cutoff = new Date((Math.floor((now.getTime() + offset) / day) - 1) * day - offset);
+  return {
+    trang_thai: 'pending_completed',
+    chi_tiet_hoat_dong: { thoi_gian_ket_thuc: { lt: cutoff } },
+  };
+}
 
 @Injectable()
 export class ActivitiesService implements OnApplicationBootstrap, OnModuleDestroy {
@@ -100,16 +98,14 @@ export class ActivitiesService implements OnApplicationBootstrap, OnModuleDestro
           this.logger.warn(`Could not close expired incident for activity ${id}. The next check will retry.`);
         }
       }
-      if (automaticCompletion) {
-        const dueActivities = await this.prisma.hoat_dong.findMany({
-          where: dueCompletion(new Date()), select: { id_hoat_dong: true },
-        });
-        for (const { id_hoat_dong: id } of dueActivities) {
-          try {
-            await this.completeActivity(id);
-          } catch {
-            this.logger.warn(`Could not complete activity ${id}. The next check will retry.`);
-          }
+      const dueActivities = await this.prisma.hoat_dong.findMany({
+        where: dueCompletion(new Date()), select: { id_hoat_dong: true },
+      });
+      for (const { id_hoat_dong: id } of dueActivities) {
+        try {
+          await this.completeActivity(id);
+        } catch {
+          this.logger.warn(`Could not complete activity ${id}. The next check will retry.`);
         }
       }
       await this.attendance.openDueSessions();
@@ -525,19 +521,19 @@ export class ActivitiesService implements OnApplicationBootstrap, OnModuleDestro
   }
 
   async finalize(user: Principal, id: number) {
-    if (user.role !== 'can_bo_chuc_nang' && user.role !== 'can_bo_khoa') throw new ForbiddenException();
+    if (user.role !== 'staff') throw new ForbiddenException();
     if (!Number.isSafeInteger(id) || id < 1 || id > 4294967295) throw new BadRequestException();
     return this.completeActivity(id, user);
   }
 
   private completeActivity(id: number, user?: Principal) {
     return this.prisma.runInTransaction(async (tx) => {
-      const officer = user && await this.auth.lockForWrite(tx, user, user.role);
+      if (user) await this.auth.lockForWrite(tx, user, 'staff');
       await tx.$queryRaw`SELECT id_hoat_dong FROM hoat_dong WHERE id_hoat_dong = ${id} FOR UPDATE`;
       const where = { id_hoat_dong: id };
       const activity = await tx.hoat_dong.findFirst({
         where: user ? where : { ...where, ...dueCompletion(new Date()) },
-        select: { trang_thai: true, ten_hoat_dong: true, pham_vi: true, id_khoa: true, chi_tiet_hoat_dong: {
+        select: { trang_thai: true, ten_hoat_dong: true, id_nguoi_tao: true, chi_tiet_hoat_dong: {
           select: { id_chi_tiet_hoat_dong: true },
         } },
       });
@@ -545,14 +541,11 @@ export class ActivitiesService implements OnApplicationBootstrap, OnModuleDestro
         if (user) throw new NotFoundException();
         return;
       }
-      if (officer && !canFinalizeActivity(officer, activity)) throw new ForbiddenException();
-      if (user && automaticCompletion) {
-        throw new ServiceUnavailableException('Dịch vụ xác nhận hoàn thành tạm thời không khả dụng.');
-      }
+      if (user && activity.id_nguoi_tao !== user.id) throw new ForbiddenException();
       if (activity.trang_thai === 'completed') return { id, status: 'completed' };
       const detail = activity.chi_tiet_hoat_dong;
       if (activity.trang_thai !== 'pending_completed' || !detail) {
-        throw new ConflictException({ code: 'STATE_CONFLICT', message: 'Hoạt động chưa ở trạng thái Chờ xác nhận hoàn thành.' });
+        throw new ConflictException({ code: 'STATE_CONFLICT', message: 'Hoạt động chưa ở trạng thái chờ chốt kết quả.' });
       }
       await this.attendance.assertCheckoutClosed(tx, detail.id_chi_tiet_hoat_dong);
       const registrations = await tx.dang_ky_hoat_dong.findMany({

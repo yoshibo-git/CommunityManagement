@@ -1,11 +1,11 @@
-import { ScheduleDate } from './schedule-date';
+import { StudentSummary, ExpandableList, StatusBar, type StatusSegments } from './student-summary';
 import styles from './workspace.module.css';
 import { ActivityDisclosure } from './activity-row';
 import Link from 'next/link';
 import { backendUrl } from '@/lib/backend';
 import { activitiesUrl, displayDate } from '@/lib/officer-activities';
-import { canAccessDepartmentReviewHistory, formatActivityDay, participationResults, isOfficerRole, isReviewOfficer, officerReviewsUrl, officerWorkspaceUrl, type SystemActivity, type WorkspaceData } from '@/lib/workspace';
-import { ActivityStatusLabel } from './activity-status-label';
+import { activityStatusLabel, canAccessDepartmentReviewHistory, formatActivityDay, participationResults, isOfficerRole, isReviewOfficer, officerReviewsUrl, officerWorkspaceUrl, type SystemActivity, type WorkspaceData } from '@/lib/workspace';
+import { ScheduleDate } from './schedule-date';
 import { Icon } from './icon';
 import type { AssignedActivity } from './officer-task-cards';
 
@@ -27,37 +27,21 @@ function OverviewHeader({ user, action }: {
   </header>;
 }
 
-function ActivityQueue({ title, activities, href, empty, dated = false }: {
-  title: string; activities: SystemActivity[]; href: string; empty: string; dated?: boolean;
-}) {
-  return <section className="overview-panel surface">
-    <div className="overview-panel-heading"><h2><Icon name={dated ? "calendar" : "document"} />{title}</h2><Link href={href}>Xem tất cả</Link></div>
-    {activities.length ? <ul className="overview-rows">{activities.slice(0, 5).map((activity) => <li key={activity.id}>
-      {dated && activity.startAt && <ScheduleDate value={activity.startAt} />}
-      <div><Link className="activity-title" href={`/system?view=activities&activity=${activity.id}`}>{activity.name}</Link>
-        {dated && activity.startAt && <p>{new Date(activity.startAt).toLocaleTimeString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit' })}{activity.location && ` · ${activity.location}`}</p>}
-      </div><ActivityStatusLabel status={activity.status} reviewStatus={activity.reviewStatus} />
-    </li>)}</ul> : <p className="overview-empty">{empty}</p>}
-  </section>;
-}
-
 function StudentOverview({ data }: { data: WorkspaceData }) {
-  const { registrations, earnedPoints } = participationResults(data);
-  const assignedTasks = data.activities.reduce((sum, activity) => sum + activity.tasks.length, 0);
+  const { earnedPoints } = participationResults(data);
   const approved = data.evidence.filter(item => item.status === 'approved');
-  const attended = registrations.filter(activity => activity.registrationStatus === 'completed').length + approved.length;
   const labels: Record<string, string> = {
     registered: 'Đã đăng ký', completed: 'Hoàn thành', missed: 'Không tham gia',
   };
   const now = Date.parse(data.serverTime);
   const internal = data.activities
-    .filter(activity => activity.registrationStatus || activity.tasks.length)
+    .filter(activity => activity.registrationStatus || activity.tasks.some(task => task.status === 'completed'))
     .filter(activity => activity.registrationStatus === 'completed' || activity.registrationStatus === 'missed' ||
       (activity.startAt && Date.parse(activity.startAt) <= now));
   const history = [
     ...internal.map(activity => ({
       key: `activity-${activity.id}`, name: activity.name, startAt: activity.startAt,
-      badge: activity.tasks.length ? 'Ban tổ chức' : 'Tình nguyện viên',
+      badge: activity.tasks.some(task => task.status === 'completed') ? 'Ban tổ chức' : 'Tình nguyện viên',
       href: `/system?view=activities&activity=${activity.id}`,
       registrationStatus: activity.registrationStatus, awardedPoints: activity.awardedPoints,
     })),
@@ -68,22 +52,13 @@ function StudentOverview({ data }: { data: WorkspaceData }) {
     })),
   ]
     .sort((a, b) => (b.startAt ? Date.parse(b.startAt) : 0) - (a.startAt ? Date.parse(a.startAt) : 0));
-  const pointGoal = 60;
   return <>
     <OverviewHeader user={data.user} />
-    <dl className={styles.metrics}>
-      <div><dt>Tổng số nhiệm vụ phân công</dt><dd>{assignedTasks} <small>được giao</small></dd></div>
-      <div><dt>Tổng số hoạt động tham gia</dt><dd>{attended} <small>đã hoàn thành</small></dd></div>
-      <div>
-        <dt>Tổng số điểm tích luỹ</dt>
-        <dd>{earnedPoints} <small>/ {pointGoal} điểm hoạt động</small>
-          <progress aria-label="Tiến độ tích luỹ điểm hoạt động" max={pointGoal} value={Math.min(earnedPoints, pointGoal)} />
-        </dd>
-      </div>
-    </dl>
+    <StudentSummary activities={data.activities.filter(a => a.registrationStatus || a.tasks.length)}
+      evidence={data.evidence} earnedPoints={earnedPoints} now={now} student={data.user.type === 'student'} />
     <section className={styles.history}>
       <header><h2>Lịch sử hoạt động</h2><span>{history.length} hoạt động</span></header>
-      {history.length ? <ul>{history.map(activity => <li key={activity.key}>
+      {history.length ? <ExpandableList limit={5}>{history.map(activity => <li key={activity.key}>
         <div className={styles.historyMeta}>
           {activity.startAt && <time dateTime={activity.startAt}>{formatActivityDay(activity.startAt)}</time>}
           <span>{activity.badge}</span>
@@ -96,36 +71,129 @@ function StudentOverview({ data }: { data: WorkspaceData }) {
             <span data-status={activity.registrationStatus}>{labels[activity.registrationStatus] ?? 'Chưa xác định'}</span>
           </>}
         </p>
-      </li>)}</ul> : <p className="overview-empty">Chưa có hoạt động trong lịch sử.</p>}
+      </li>)}</ExpandableList> : <p className="overview-empty">Chưa có hoạt động trong lịch sử.</p>}
     </section>
   </>;
 }
 
-function StaffOverview({ data }: { data: WorkspaceData }) {
-  const own = data.activities.filter((activity) => activity.ownerId === data.user.id);
-  const pending = own.filter((activity) => activity.reviewStatus === 'pending');
-  const drafts = own.filter((activity) => activity.status === 'draft' && activity.reviewStatus !== 'pending');
-  const approved = own.filter(activity => activity.status === 'draft' && activity.reviewStatus === 'approved');
-  const running = own.filter((activity) => ['progress', 'pending_issues', 'pending_completed'].includes(activity.status));
+const reviewUrl = '/system?view=activities&group=review';
+
+function StaffProgress({ title, href, count, segments, suffix = 'đã xử lý' }: {
+  title: string; href?: string; count: number; segments: StatusSegments; suffix?: string;
+}) {
+  const total = segments.reduce((sum, [, value]) => sum + value, 0);
+  return <div><dt>{href ? <Link href={href}>{title}</Link> : title}</dt>
+    <dd>{count} <small>/ {total} {suffix}</small>
+      <StatusBar label={title} segments={segments} />
+    </dd>
+  </div>;
+}
+
+function sessionWarning(sessions: SystemActivity['sessions']) {
+  const checkIn = sessions.some(s => s.type === 'check_in');
+  const checkOut = sessions.some(s => s.type === 'check_out');
+  if (!checkIn && !checkOut) return 'Chưa cài đặt phiên điểm danh';
+  if (!checkIn) return 'Chưa cài đặt Check-in';
+  if (!checkOut) return 'Chưa cài đặt Check-out';
+  return null;
+}
+
+async function StaffOverview({ data, headers }: { data: WorkspaceData; headers: HeadersInit }) {
+  const evidence = await fetch(backendUrl('evidence'), { headers, cache: 'no-store', signal: AbortSignal.timeout(10000) })
+    .then(async response => response.ok ? await response.json() as WorkspaceData['evidence'] : null).catch(() => null);
+  const evidencePending = evidence?.filter(item => item.status === 'pending').length ?? 0;
+  const now = Date.parse(data.serverTime);
+  const own = data.activities.filter(a => a.ownerId === data.user.id && a.status !== 'cancelled');
+  const reviews = own.filter(a => ['approved', 'pending', 'rejected'].includes(a.reviewStatus ?? ''));
+  const pending = reviews.filter(a => a.reviewStatus === 'pending');
+  const ready = own.filter(a => a.status === 'draft' && a.reviewStatus === 'approved' && a.startAt && Date.parse(a.startAt) > now);
+  const tasks = own.filter(a => !['draft', 'pending_approve', 'issues'].includes(a.status))
+    .flatMap(a => a.assignments?.filter(t => t.mine === false && t.status) ?? []);
+  const completed = tasks.filter(t => t.status === 'completed').length;
+  const awaiting = tasks.filter(t => t.status === 'pending_review').length;
+  const overdue = tasks.filter(t => t.status !== 'completed' && t.status !== 'pending_review' && now > Date.parse(t.deadlineAt ?? '')).length;
+  const activityCount = (status: string) => data.activities.filter(a => a.status === status).length;
+  const finished = activityCount('completed');
+  const files = own.filter(a => a.status === 'completed');
+  const waitingForPoints = own.filter(a => a.status === 'pending_completed');
+  const schedule = own.filter((a): a is SystemActivity & { startAt: string } => !!a.startAt &&
+    (a.status === 'progress' || (['published', 'pending'].includes(a.status) && Date.parse(a.startAt) > now)))
+    .sort((a,b) => Date.parse(a.startAt) - Date.parse(b.startAt));
+  const inProgress = schedule.filter(a => a.status === 'progress').length;
+  const actions = [
+    { icon: 'check', title: 'Xác nhận hoàn thành hoạt động', detail: `${waitingForPoints.length} hoạt động chờ xác nhận`,
+      href: waitingForPoints.length === 1 ? `/system?view=activities&group=upcoming&activity=${waitingForPoints[0].id}` : '/system?view=activities&group=upcoming', count: waitingForPoints.length },
+    { icon: 'calendar', title: 'Công bố hoạt động', detail: `${ready.length} hồ sơ đã được duyệt`, href: reviewUrl, count: ready.length },
+    { icon: 'document', title: 'Duyệt nhiệm vụ', detail: `${awaiting} nhiệm vụ chờ xác nhận`, href: '/system?view=tasks', count: awaiting },
+    { icon: 'upload', title: 'Duyệt minh chứng', detail: `${evidencePending} hồ sơ bên ngoài chờ duyệt`, href: '/system?view=evidenceReview', count: evidencePending },
+  ] as const;
+  const work = actions.filter(action => action.count > 0);
   return <>
-    <OverviewHeader user={data.user}
-      action={{ href: '/system?view=activities&editor=new', label: 'Tạo hoạt động' }} />
-    <section className="overview-metrics" aria-label="Hoạt động của tôi">
-      <Link href="/system?view=activities&group=review"><Icon name="shield" /><span>Chờ xét duyệt</span><strong>{pending.length}</strong></Link>
-      <Link href="/system?view=activities&group=review"><Icon name="document" /><span>Hồ sơ nháp của tôi</span><strong>{drafts.length}</strong></Link>
-      <Link href="/system?view=attendance"><Icon name="calendar" /><span>Đang điều hành</span><strong>{running.length}</strong></Link>
-    </section>
-    <div className="overview-grid staff-overview">
-      {approved.length > 0 && <ActivityQueue title="Đã duyệt, chưa công bố" activities={approved} href="/system?view=activities&group=review" empty="" dated />}
-      <ActivityQueue title="Hồ sơ đang chờ" activities={pending} href="/system?view=activities&group=review" empty="Chưa có hồ sơ đang chờ xét duyệt." />
-      <ActivityQueue title="Hoạt động đang điều hành" activities={running} href="/system?view=attendance" empty="Chưa có hoạt động đang điều hành." dated />
-      <section className="overview-panel surface">
-        <h2>Tiếp nhận và xử lý</h2>
-        <div className="overview-shortcuts">
-          <Link href="/system?view=proposals"><Icon name="document" /><span>Đề xuất bên ngoài</span><Icon name="arrowRight" /></Link>
-          <Link href="/system?view=tasks"><Icon name="check" /><span>Duyệt nhiệm vụ</span><Icon name="arrowRight" /></Link>
-          <Link href="/system?view=published"><Icon name="chart" /><span>Lịch sử hoạt động</span><Icon name="arrowRight" /></Link>
-        </div>
+    <OverviewHeader user={data.user} />
+    <div className={styles.staffSummary}>
+      <dl className={styles.metrics} aria-label="Tiến độ quản lý">
+        <StaffProgress title="Xét duyệt hoạt động" href={reviewUrl} count={reviews.length - pending.length} segments={[
+          ['Đã duyệt', reviews.filter(a => a.reviewStatus === 'approved').length, 'green'],
+          ['Chờ xét duyệt', pending.length, 'yellow'],
+          ['Từ chối', reviews.filter(a => a.reviewStatus === 'rejected').length, 'red'],
+        ]} />
+        <StaffProgress title="Tiến độ nhiệm vụ" href="/system?view=tasks" count={completed} segments={[
+          ['Hoàn thành', completed, 'green'],
+          ['Chưa hoàn thành', tasks.length - completed - awaiting - overdue, 'blue'],
+          ['Chờ xác nhận', awaiting, 'yellow'],
+          ['Quá hạn', overdue, 'red'],
+        ]} />
+        {evidence ? <StaffProgress title="Minh chứng bên ngoài" href="/system?view=evidenceReview" count={evidence.length - evidencePending}
+          segments={[
+            ['Đã duyệt', evidence.filter(e => e.status === 'approved').length, 'green'],
+            ['Chờ duyệt', evidencePending, 'yellow'],
+            ['Từ chối', evidence.filter(e => e.status === 'rejected').length, 'red'],
+          ]} />
+          : <div><dt><Link href="/system?view=evidenceReview">Minh chứng bên ngoài</Link></dt><dd><small role="alert">Không thể tải hồ sơ minh chứng.</small></dd></div>}
+        <StaffProgress title="Tiến độ hoạt động" count={finished} suffix="hoàn thành" segments={[
+          ['Hoàn thành', finished, 'green'],
+          ['Mở đăng ký', activityCount('published'), 'blue'],
+          ['Ngừng đăng ký', activityCount('pending'), 'purple'],
+          ['Đang diễn ra', activityCount('progress'), 'teal'],
+          ['Chờ chốt kết quả', activityCount('pending_completed'), 'yellow'],
+        ]} />
+      </dl>
+      <div className={styles.panels}>
+        <section className={styles.reminders}>
+          <header><h2>Việc cần xử lý</h2>{evidence && <small>{work.reduce((sum, item) => sum + item.count, 0)} việc</small>}</header>
+          {work.length ? <ul>{work.map(item => <li key={item.href} data-icon={item.icon}>
+            <Icon name={item.icon} /><div><b>{item.title}</b><small>{item.detail}</small></div>
+            <Link href={item.href} aria-label={item.title}><Icon name="arrowRight" /></Link>
+          </li>)}</ul> : <div className={styles.allClear}>{evidence ? <><Icon name="check" /><b>Không có việc cần xử lý.</b></> : 'Chưa tải đủ dữ liệu.'}</div>}
+        </section>
+        <section className={`${styles.reminders} ${styles.schedule}`}>
+          <header><h2>Lịch điều hành</h2><small>{schedule.length - inProgress} công bố · {inProgress} diễn ra</small></header>
+          {schedule.length ? <ExpandableList limit={3}>{schedule.map(a => {
+            const running = a.status === 'progress';
+            const warning = sessionWarning(a.sessions);
+            return <li key={a.id} data-icon={running ? 'location' : 'calendar'}>
+              <ScheduleDate value={a.startAt} />
+              <div><b>{a.name}</b>
+                <small><span>{activityStatusLabel(a.status)}</span>
+                  {warning ? <span className={styles.sessionWarning}>{warning}</span> :
+                    <span className={styles.sessionReady}><span aria-hidden="true">•</span> Đã cài đặt phiên điểm danh</span>}
+                </small>
+              </div>
+              <Link href={running ? `/system?view=attendance&activity=${a.id}` : `/system?view=activities&activity=${a.id}&group=upcoming`}
+                aria-label={`Mở ${a.name}`}><Icon name="arrowRight" /></Link>
+            </li>;
+          })}</ExpandableList> : <div className={styles.allClear}><Icon name="calendar" />Chưa có lịch điều hành.</div>}
+        </section>
+      </div>
+      <section className={styles.history}>
+        <header><h2>Hồ sơ hoạt động</h2><span>{files.length} hồ sơ</span></header>
+        {files.length ? <ExpandableList limit={5}>{files.map(a => <li key={a.id}>
+          <div className={styles.historyMeta}>{a.startAt && <time dateTime={a.startAt}>{formatActivityDay(a.startAt)}</time>}
+            <span>{a.external ? 'Bên ngoài' : 'Nhà trường'}</span></div>
+          <Link href={`/system?view=activities&group=completed&activity=${a.id}`}>{a.name}</Link>
+          {a.location && <p><Icon name="location" />{a.location}</p>}
+          <p data-status="completed"><Icon name="check" />Hoàn thành</p>
+        </li>)}</ExpandableList> : <p className="overview-empty">Chưa có hoạt động hoàn thành.</p>}
       </section>
     </div>
   </>;
@@ -189,7 +257,7 @@ function AdminOverview({ data }: { data: WorkspaceData }) {
 
 export function WorkspaceOverview({ data, headers }: { data: WorkspaceData; headers: HeadersInit }) {
   return <div className="container system-workspace workspace-overview">
-    {data.user.role === 'admin' ? <AdminOverview data={data} /> : data.user.role === 'staff' ? <StaffOverview data={data} /> :
+    {data.user.role === 'admin' ? <AdminOverview data={data} /> : data.user.role === 'staff' ? <StaffOverview headers={headers} data={data} /> :
       isOfficerRole(data.user.role) ? <OfficerOverview user={data.user} headers={headers} /> : <StudentOverview data={data} />}
   </div>;
 }

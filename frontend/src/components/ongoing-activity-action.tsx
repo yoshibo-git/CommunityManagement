@@ -4,16 +4,15 @@ import { DialogCloseButton } from './dialog-close-button';
 
 import { useId, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { automaticActivityCompletion, type SystemActivity } from '@/lib/workspace';
+import type { SystemActivity } from '@/lib/workspace';
 import { useToast } from './toast';
 
 const actions = {
-  'end-early': { label: 'Kết thúc', title: 'Xác nhận kết thúc sớm', success: automaticActivityCompletion
-    ? 'Hoạt động đang chờ chốt kết quả.' : 'Hoạt động đã chuyển sang Chờ xác nhận hoàn thành.' },
+  'end-early': { label: 'Kết thúc', title: 'Xác nhận kết thúc sớm', success: 'Hoạt động đang chờ chốt kết quả.' },
   incident: { label: 'Sự cố', title: 'Xác nhận báo sự cố', success: 'Hoạt động đã tạm ngưng do sự cố.' },
   resume: { label: 'Tiếp tục', title: 'Xác nhận tiếp tục hoạt động', success: 'Hoạt động đã tiếp tục.' },
   'close-incident': { label: 'Kết thúc', title: 'Xác nhận kết thúc do sự cố', success: 'Hoạt động đã kết thúc do sự cố.' },
-  finalize: { label: 'Xác nhận', title: 'Xác nhận hoàn thành hoạt động', success: 'Đã xác nhận hoàn thành hoạt động.' },
+  finalize: { label: 'Chốt điểm', title: 'Xác nhận hoàn thành hoạt động', success: 'Đã xác nhận hoàn thành hoạt động.' },
 };
 
 export function OngoingActivityAction({ activity, action, enabled, detail = false, onStatusChange }: {
@@ -26,7 +25,8 @@ export function OngoingActivityAction({ activity, action, enabled, detail = fals
   const toast = useToast();
   const [pending, setPending] = useState(false);
   const incident = action === 'incident';
-  const { label, title, success } = actions[action];
+  const { title, success } = actions[action];
+  const label = action === 'finalize' && !detail ? 'Xác nhận hoàn thành' : actions[action].label;
 
   if (!enabled) return <button type="button" className="button button-outline" disabled>{label}</button>;
 
@@ -52,7 +52,7 @@ export function OngoingActivityAction({ activity, action, enabled, detail = fals
         return;
       }
       if (detail) router.replace(action === 'close-incident' || action === 'finalize'
-        ? `/system?view=published&activity=${activity.id}`
+        ? `/system?view=activities&activity=${activity.id}${action === 'finalize' ? '&group=completed' : ''}`
         : '/system?view=attendance');
       router.refresh();
     } catch {
@@ -71,15 +71,12 @@ export function OngoingActivityAction({ activity, action, enabled, detail = fals
       <p>{incident ? `Báo sự cố cho “${activity.name}” sẽ tạm ngừng điểm danh.`
         : action === 'resume' ? `“${activity.name}” sẽ tiếp tục diễn ra.`
           : action === 'close-incident' ? `“${activity.name}” sẽ chuyển sang Kết thúc do sự cố.`
-            : action === 'finalize' ? `Kết quả điểm danh đã lưu của “${activity.name}” sẽ được dùng để chốt kết quả tham gia.`
-              : automaticActivityCompletion ? `“${activity.name}” sẽ được chốt khi đến giờ kết thúc đã đặt và hết giờ Check-out.`
-                : `“${activity.name}” sẽ chuyển sang Chờ xác nhận hoàn thành.`}</p>
+            : action === 'finalize' ? `Kết quả điểm danh đã lưu của “${activity.name}” sẽ được dùng để tính điểm. Sau khi chốt, bạn không thể thay đổi kết quả.`
+              : `“${activity.name}” sẽ chuyển sang chờ chốt kết quả. Bạn có thể chốt thủ công sau khi kết thúc Check-out.`}</p>
       <form onSubmit={(event) => { event.preventDefault(); void submit(new FormData(event.currentTarget)); }}>
-        <fieldset disabled={pending} className="ongoing-activity-fields">
-          {incident && <label className="field">Lý do sự cố<textarea name="reason" required maxLength={1000} /></label>}
-        </fieldset>
+        {incident && <label className="field">Lý do sự cố<textarea name="reason" required maxLength={1000} disabled={pending} /></label>}
         <div className="face-guide-actions">
-          <button type="submit" className="button button-primary" disabled={pending}>{pending ? 'Đang xử lý…' : 'Xác nhận'}</button>
+          <button type="submit" className="button button-primary" data-action={action} disabled={pending}>{pending ? 'Đang xử lý…' : 'Xác nhận'}</button>
         </div>
       </form>
     </dialog>

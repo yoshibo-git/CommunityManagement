@@ -1,4 +1,5 @@
 export type SystemActivity = {
+  scope?: string | null;
   imageUrl?: string | null;
   locationNote?: string | null;
   reviewStatus?: string | null;
@@ -81,11 +82,19 @@ export function canRegisterLate(activity: SystemActivity, now: number, testing?:
   return !!testing && ['published', 'pending', 'progress'].includes(activity.status) && now < Date.parse(activity.endAt ?? '');
 }
 
-export function canRegisterByDeadline(activity: SystemActivity, now: number) {
+export function activityStartDay(activity: SystemActivity) {
   const day = 86400000;
   const offset = 7 * 3600000;
   const start = Date.parse(activity.startAt ?? '');
-  return activity.status === 'published' && now < (Math.floor((start + offset) / day) - 1) * day - offset;
+  return Math.floor((start + offset) / day) * day - offset;
+}
+
+export function registrationDeadline(activity: SystemActivity) {
+  return activityStartDay(activity) - 86400000;
+}
+
+export function canRegisterByDeadline(activity: SystemActivity, now: number) {
+  return activity.status === 'published' && now < registrationDeadline(activity);
 }
 
 export function canRegisterForActivity(activity: SystemActivity, now: number, lateRegistration = false) {
@@ -105,8 +114,10 @@ export function userActivityGroup(activity: SystemActivity, now: number, lateReg
   return null;
 }
 
-export function isStaffAttendanceActivity(activity: SystemActivity) {
-  return activity.status === 'progress' || activity.status === 'pending_issues';
+export function isStaffAttendanceActivity(activity: SystemActivity, now: number) {
+  return activity.status === 'progress' || activity.status === 'pending_issues' ||
+    (['published', 'pending'].includes(activity.status) && now >= activityStartDay(activity) &&
+      now < Date.parse(activity.endAt ?? ''));
 }
 
 export function hasOpenAttendanceSession(activity: SystemActivity, now: number) {
@@ -116,13 +127,17 @@ export function hasOpenAttendanceSession(activity: SystemActivity, now: number) 
     Date.parse(session.startAt) <= now && now < Date.parse(session.endAt));
 }
 
-export const automaticActivityCompletion = true;
+export function pointDeadline(endAt: string) {
+  const day = 86400000;
+  const offset = 7 * 3600000;
+  return (Math.floor((Date.parse(endAt) + offset) / day) + 2) * day - offset;
+}
 
 const activityStatuses: Record<string, string> = {
   draft: 'Khởi tạo', published: 'Mở tiếp nhận đăng ký', pending: 'Ngừng tiếp nhận đăng ký',
   progress: 'Đang diễn ra', pending_issues: 'Tạm ngưng do sự cố', issues: 'Kết thúc do sự cố',
-  pending_completed: automaticActivityCompletion ? 'Chờ chốt kết quả' : 'Chờ xác nhận hoàn thành',
-  completed: automaticActivityCompletion ? 'Đã kết thúc' : 'Hoàn tất', cancelled: 'Đã hủy bỏ',
+  pending_completed: 'Chờ chốt kết quả',
+  completed: 'Hoàn thành', cancelled: 'Đã hủy bỏ',
 };
 
 export const activityStatusLabel = (status: string) => activityStatuses[status] ?? 'Chưa xác định';

@@ -8,6 +8,12 @@ import { maxFaceImageBytes } from '../auth/face-enrollment';
 import { AttendanceService, type AttendanceLocation, type SessionConfiguration } from './attendance.service';
 import { SessionConfigurationDto } from './attendance-configuration';
 
+class AttendanceReviewDto {
+  @IsInt() @Min(1) @Max(4294967295) registrationId!: number;
+  @IsIn(['check_in', 'check_out']) type!: 'check_in' | 'check_out';
+  @IsString() @Matches(/^[a-f0-9]{64}$/) revision!: string;
+}
+
 class AttendanceLocationDto implements AttendanceLocation {
   @IsNumber() @Min(-90) @Max(90) latitude!: number;
   @IsNumber() @Min(-180) @Max(180) longitude!: number;
@@ -103,6 +109,12 @@ export class AttendanceController {
   @Get('activities/:id/attendance-review') @UseGuards(SessionGuard) @Header('Cache-Control', 'no-store')
   readResults(@Req() request: AuthRequest, @Param('id', ParseIntPipe) id: number) {
     return this.attendance.readResults(request.principal, id);
+  }
+
+  @Patch('activities/:id/attendance-review') @UseGuards(SessionGuard)
+  addResult(@Req() request: AuthRequest, @Param('id', ParseIntPipe) id: number, @Body() body: AttendanceReviewDto) {
+    this.auth.assertOrigin(request);
+    return this.attendance.addResult(request.principal, id, body);
   }
 
   @Post('activities/:id/attendance-sessions') @UseGuards(SessionGuard)

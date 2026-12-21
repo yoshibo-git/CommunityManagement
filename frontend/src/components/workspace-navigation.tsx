@@ -41,13 +41,10 @@ function useDestinations(user: User) {
       sections.push({ label: 'Lịch sử xét duyệt', href: `${officerReviewsUrl}&tab=history`, icon: 'document', active: reviews && (query.get('tab') === 'history' || !isReviewOfficer(user)) });
     }
   } else if (user.role === 'staff') {
-    const reviewing = review || view === 'reviews' || ((view === 'activities' || view === null) &&
-      query.get('group') !== 'upcoming' && !query.has('editor') && !query.has('activity'));
-    sections.push({ label: 'Quản lý hoạt động', href: '/system?view=activities&group=upcoming', icon: 'calendar',
-      active: !reviewing && view === 'activities' && !query.has('proposal') },
+    sections.push(item('Quản lý hoạt động', 'activities', 'calendar',
+      review || view === 'reviews' || ((view === 'activities' || view === null) && !query.has('proposal'))),
       item('Đề xuất bên ngoài', 'proposals', 'document', view === 'proposals' || (view === 'activities' && query.has('proposal'))),
-      { label: 'Theo dõi xét duyệt', href: '/system?view=activities&group=review', icon: 'shield', active: reviewing },
-      item('Điểm danh', 'attendance', 'check'), item('Lịch sử hoạt động', 'published', 'chart'),
+      item('Điểm danh', 'attendance', 'check'),
       item('Duyệt nhiệm vụ', 'tasks', 'document'), item('Duyệt minh chứng', 'evidenceReview', 'upload'));
   } else {
     sections.push(item('Khám phá hoạt động', 'activities', 'compass', view === 'activities' || view === null),

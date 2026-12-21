@@ -9,7 +9,11 @@ import { toDataURL } from 'qrcode';
 import type { SystemActivity } from '@/lib/workspace';
 import { useToast } from './toast';
 import { DateTimeField } from './date-time-field';
+import { Icon } from './icon';
+import styles from './attendance-configuration.module.css';
+import workspace from './workspace.module.css';
 
+const showAttendanceQr = false;
 const types = ['check_in', 'check_out'] as const;
 type SessionType = (typeof types)[number];
 const labels = { check_in: 'Check-in', check_out: 'Check-out' };
@@ -17,7 +21,7 @@ const labels = { check_in: 'Check-in', check_out: 'Check-out' };
 export function AttendanceSessionFields({ type, session, disabled, onChange }: {
   type: SessionType; session?: SystemActivity['sessions'][number]; disabled?: boolean; onChange?: () => void;
 }) {
-  return <fieldset className="attendance-session-fields" disabled={disabled}>
+  return <fieldset className={`attendance-session-fields ${styles.draftSession}`} disabled={disabled}>
     <legend>{labels[type]}</legend>
     <DateTimeField label="Bắt đầu" name={type + '-start'} defaultValue={session?.startAt} required onChange={onChange} />
     <DateTimeField label="Kết thúc" name={type + '-end'} defaultValue={session?.endAt} required onChange={onChange} />
@@ -94,7 +98,9 @@ export function AttendanceConfiguration({ activity, serverTime }: { activity: Sy
   const clockEnd = unconfiguredCheckout && Number.isFinite(checkoutDeadline) ? checkoutDeadline : sessionEnd;
   const finished = endedCheckIn || (!!session && (['closed', 'manually_closed', 'locked'].includes(session.status) || (sessionEnd !== null && now >= sessionEnd)));
   const inWindow = !finished && sessionStart !== null && sessionEnd !== null && sessionStart <= now && now < sessionEnd;
-  const shouldIssue = !draft && !paused && inWindow && !!session && ['scheduled', 'scheduled_reopen', 'open'].includes(session.status);
+  const liveWindow = !draft && !paused && inWindow && !!session && ['scheduled', 'scheduled_reopen', 'open'].includes(session.status);
+  const shouldIssue = showAttendanceQr && liveWindow;
+  const shouldOpen = liveWindow && session?.status !== 'open';
   useEffect(() => {
     if (draft || endedCheckIn || clockEnd === null) return;
     const timer = window.setInterval(() => {
@@ -105,21 +111,23 @@ export function AttendanceConfiguration({ activity, serverTime }: { activity: Sy
     return () => window.clearInterval(timer);
   }, [draft, endedCheckIn, clockEnd]);
   useEffect(() => {
-    if (!shouldIssue || !sessionId) return;
+    if ((!shouldIssue && !shouldOpen) || !sessionId) return;
     const controller = new AbortController();
     const { signal } = controller;
     let timer: ReturnType<typeof setTimeout>;
     const url = `/api/backend/attendance-sessions/${sessionId}/qr`;
-    async function refreshQr() {
+    async function refreshSession() {
       let delay = 3000;
       const requestedAt = Date.now();
       try {
-        let response = await fetch(url, { cache: 'no-store', signal });
-        if (response.status === 409) {
+        let response = shouldIssue ? await fetch(url, { cache: 'no-store', signal }) : null;
+        if (!response || response.status === 409) {
           const opening = await fetch(`/api/backend/activities/${activity.id}/attendance-sessions/${sessionId}/open`, {
             method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}', signal,
           });
-          if (opening.ok) response = await fetch(url, { cache: 'no-store', signal });
+          if (!opening.ok) throw new Error();
+          if (!shouldIssue) return;
+          response = await fetch(url, { cache: 'no-store', signal });
         }
         if (!response.ok) throw new Error();
         const { token, expiresAt, serverTime } = await response.json() as { token: string; expiresAt: number; serverTime: number };
@@ -133,19 +141,19 @@ export function AttendanceConfiguration({ activity, serverTime }: { activity: Sy
       } catch {
         if (!signal.aborted) setQr(undefined);
       }
-      if (!signal.aborted) timer = setTimeout(() => void refreshQr(), delay);
+      if (!signal.aborted) timer = setTimeout(() => void refreshSession(), delay);
     }
-    void refreshQr();
+    void refreshSession();
     return () => { controller.abort(); clearTimeout(timer); };
-  }, [activity.id, sessionId, shouldIssue]);
+  }, [activity.id, sessionId, shouldIssue, shouldOpen]);
   const liveQr = shouldIssue && qr?.sessionId === sessionId && qr && qr.validUntil > (clock ?? now) ? qr : undefined;
   const sessionLabel = type === 'check_in' ? 'Check-in' : 'Check-out';
   const countdownText = paused ? 'Vui lòng tiếp tục hoạt động'
     : checkoutExpired ? 'Đã hết thời gian thực hiện điểm danh'
-    : unconfiguredCheckout ? 'Chưa có phiên Check-out'
-    : finished ? 'Đã kết thúc phiên điểm danh' : inWindow
-    ? `Còn ${formatCountdown(sessionEnd! - now)} để thực hiện điểm danh`
-    : `Còn ${sessionStart === null ? 'hh:mm:ss' : formatCountdown(sessionStart - now)} để bắt đầu điểm danh`;
+    : finished ? 'Đã kết thúc phiên điểm danh'
+    : sessionStart === null ? 'Chưa thiết lập'
+    : inWindow ? `Còn ${formatCountdown(sessionEnd! - now)} để điểm danh`
+    : `Bắt đầu sau ${formatCountdown(sessionStart - now)}`;
   const qrMessage = liveQr ? `Mã còn hiệu lực ${formatCountdown(liveQr.validUntil - (clock ?? now))}`
     : paused || finished || (awaitingReview && !session) ? null : 'Chưa có mã QR cho phiên này.';
   const canEditDraft = (target?: SystemActivity['sessions'][number]) => !!activity.startAt &&
@@ -244,9 +252,9 @@ export function AttendanceConfiguration({ activity, serverTime }: { activity: Sy
   const cancelConfirmation = <dialog ref={cancelDialog} className="surface face-guide" aria-labelledby={cancelTitleId}
     onCancel={(event) => { if (pending) event.preventDefault(); }}>
     <h2 id={cancelTitleId}>Xác nhận hủy phiên</h2>
+    <DialogCloseButton disabled={pending} onClose={() => cancelDialog.current?.close()} />
     <p>Bạn có muốn hủy phiên {labels[type]} đã cấu hình?</p>
     <div className="face-guide-actions">
-      <button type="button" className="button button-outline" disabled={pending} onClick={() => cancelDialog.current?.close()}>Giữ phiên</button>
       <button type="button" className="button button-outline activity-danger" disabled={!canEdit || pending || refreshing}
         onClick={() => void submit()}>{pending ? 'Đang hủy…' : 'Hủy phiên'}</button>
     </div>
@@ -270,29 +278,35 @@ export function AttendanceConfiguration({ activity, serverTime }: { activity: Sy
     </div>
   </form>;
 
-  return <div className="record-register attendance-console">
-    <section className="attendance-console-settings">
-      <div className="activity-detail-section-heading"><h2>Cấu hình phiên điểm danh</h2></div>
-      <div className="attendance-switch" role="group" aria-label="Loại phiên điểm danh">
-        {types.map((item) => <button key={item} type="button" className="button button-outline" disabled={pending} aria-pressed={type === item} onClick={() => setType(item)}>
-          {item === 'check_in' ? 'Check-in' : 'Check-out'}
-        </button>)}
+  return <div className={showAttendanceQr ? 'attendance-console' : 'attendance-configuration-grid'}>
+    <section className={styles.panel}>
+      <header><h2>Cấu hình phiên điểm danh</h2></header>
+      <div className={styles.switchRow}>
+        <div className={workspace.activityTabs} role="group" aria-label="Loại phiên điểm danh">
+          {types.map(item => <button key={item} type="button" disabled={pending} aria-pressed={type === item} onClick={() => setType(item)}>
+            {labels[item]}
+          </button>)}
+        </div>
+        <span role="timer" className={styles.timer} data-active={inWindow && !paused}>{countdownText}</span>
       </div>
       <form key={`${type}:${session?.revision ?? ''}`} onSubmit={(event) => { event.preventDefault(); void submit(new FormData(event.currentTarget)); }}>
-        <fieldset className="attendance-session-fields" disabled={!canEdit || pending || refreshing}>
+        <fieldset className={styles.fields} disabled={!canEdit || pending || refreshing} aria-label={sessionLabel}>
           <DateTimeField label="Bắt đầu" name="startAt" defaultValue={session?.startAt} required />
           <DateTimeField label="Kết thúc" name="endAt" defaultValue={session?.endAt} required />
-          <label className="field attendance-radius">Bán kính GPS (m)<input type="number" name="radius" min="30" max="1000" defaultValue={session?.radius ?? 100} required /></label>
+          <label className={styles.radius}>
+            <span><Icon name="location" />Bán kính GPS (m)</span>
+            <input type="number" name="radius" min="30" max="1000" defaultValue={session?.radius ?? 100} required />
+            <small>30 – 1.000 m</small>
+          </label>
         </fieldset>
-        {draft && !activity.startAt && <p className="field-hint">Lưu lịch và địa điểm đã ghim trước khi cấu hình phiên.</p>}
-        {(canEdit || (awaitingReview && !endedCheckIn)) && <div className="face-guide-actions attendance-panel-actions">
-          {canEdit && session && <button type="button" className="button button-outline activity-danger" disabled={pending || refreshing} onClick={() => cancelDialog.current?.showModal()}>Hủy</button>}
-          <button type="submit" className="button button-primary" disabled={!canEdit || pending || refreshing}>{checkoutExpired ? 'Đã kết thúc' : 'Lưu'}</button>
+        {(canEdit || (awaitingReview && !endedCheckIn)) && <div className={styles.actions}>
+          {canEdit && session && <button type="button" className="button button-outline activity-danger" disabled={pending || refreshing} onClick={() => cancelDialog.current?.showModal()}>Hủy phiên</button>}
+          <button type="submit" className="button button-primary" disabled={!canEdit || pending || refreshing}>{checkoutExpired ? 'Đã kết thúc' : 'Lưu cấu hình'}</button>
         </div>}
       </form>
       {cancelConfirmation}
     </section>
-    {!draft && <section className="attendance-console-qr">
+    {showAttendanceQr && <section className="attendance-console-qr">
       <div className="activity-detail-section-heading"><h2>Mã QR điểm danh</h2></div>
       <div className="attendance-qr-preview">
         <p role="timer"><strong>{countdownText}</strong></p>

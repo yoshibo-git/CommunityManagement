@@ -17,6 +17,7 @@ function StatusBadge({ status, children }: { status: string; children: ReactNode
 
 type ActivityCardProps = {
   activity: SystemActivity;
+  detail: string;
   status: { code: string; label: string } | null;
   registrationLabel?: string;
   now: number;
@@ -24,8 +25,8 @@ type ActivityCardProps = {
   children: ReactNode;
 };
 
-export function ActivityCard({ activity, status, registrationLabel, now, attendance, children }: ActivityCardProps) {
-  return <SharedCard item={activity} titleId={`student-activity-${activity.id}`}
+export function ActivityCard({ activity, detail, status, registrationLabel, now, attendance, children }: ActivityCardProps) {
+  return <SharedCard item={activity} detail={detail} titleId={`student-activity-${activity.id}`}
     description={activity.description} status={<>
       <StatusBadge status={status?.code ?? activity.status}>{status?.label ?? activityStatusLabel(activity.status)}</StatusBadge>
       {registrationLabel && activity.registrationStatus && <StatusBadge status={activity.registrationStatus}>{registrationLabel}</StatusBadge>}
@@ -36,7 +37,7 @@ export function ActivityCard({ activity, status, registrationLabel, now, attenda
   </SharedCard>;
 }
 
-function AttendanceLauncher({ activity, now }: { activity: SystemActivity; now: number }) {
+export function AttendanceLauncher({ activity, now }: { activity: SystemActivity; now: number }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const title = useId();
   const [openedAt, setOpenedAt] = useState<string>();

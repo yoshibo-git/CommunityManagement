@@ -1,0 +1,164 @@
+.editor {
+  --panel-gap: clamp(16px, 2vw, 24px);
+}
+.heading, .toolbar, .panelTitle, .actions, .editor :global(.assignment-row-heading) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.heading { margin-bottom: 22px }
+.heading h1 { font-size: clamp(1.65rem, 3vw, 2.65rem); line-height: 1.25 }
+.status, .panelTitle > span { color: var(--muted); font-size: .88rem }
+.status[data-dirty=true] { color: var(--waiting-text) }
+.toolbar { margin-bottom: 20px }
+.actions { margin-inline-start: auto; gap: 8px }
+.actions :global(.button) { min-height: 44px; padding: 8px 20px; border-radius: 24px; font-weight: 600 }
+.editor :global(.activity-editor-form) { gap: 18px }
+.editor :global(.activity-editor-form) > fieldset {
+  container: panel / inline-size;
+  padding: 0 var(--panel-gap) var(--panel-gap);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  gap: 20px;
+}
+.panelTitle {
+  margin-inline: calc(-1 * var(--panel-gap));
+  padding: 14px var(--panel-gap);
+  border-bottom: 1px solid var(--line);
+  min-height: 72px;
+}
+.panelTitle h2 {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  font-size: 1.1rem;
+}
+.panelTitle svg { width: 20px; height: 20px; color: var(--accent) }
+.panelTitle :global(.template-download) { padding: 6px 10px; min-height: 40px; font-size: .86rem; color: var(--accent); gap: 6px }
+.editor :global(.editor-grid) { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 18px }
+.editor :global(.activity-information-row), .editor :global(.activity-scope-fields) {
+  display: grid;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  align-items: start;
+  gap: 16px;
+}
+.editor :global(.activity-information-row) > :first-child { grid-column: 1 / -1 }
+.editor :global(.activity-scope-fields) { grid-template-columns: repeat(3,minmax(0,1fr)) }
+.editor :global(.activity-cohort-picker) { position: relative }
+.editor :global(.activity-cohort-picker) summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  min-height: 46px;
+  padding: 8px 10px 8px 12px;
+  border: 1px solid color-mix(in srgb,var(--muted) 62%,var(--surface));
+  border-radius: 8px;
+  background: var(--surface);
+  font-size: 1rem;
+  list-style: none;
+  cursor: pointer;
+}
+.editor summary::-webkit-details-marker { display: none }
+.editor :global(.activity-cohort-picker) summary svg { flex: none }
+.editor :global(.activity-cohort-picker)[open] summary,
+.editor :global(.activity-cohort-picker) summary:hover { border-color: var(--accent) }
+.editor :global(.activity-cohort-picker)[open] svg { transform: rotate(180deg); color: var(--accent) }
+.editor :global(.activity-cohort-options) {
+  position: absolute;
+  inset: calc(100% + 6px) 0 auto;
+  z-index: 2;
+  margin: 0;
+  padding: 6px;
+  gap: 3px;
+  max-height: min(240px, 40dvh);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: 0 8px 24px rgb(15 34 65 / 14%);
+}
+.editor :global(.activity-cohort-options) label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  border-radius: 7px;
+  cursor: pointer;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.editor :global(.activity-cohort-options) label:is(:hover,:focus-within) { background: var(--canvas) }
+.editor :global(.activity-cohort-options) label:has(:checked) {
+  background: var(--tint);
+  color: var(--accent);
+  font-weight: 600;
+}
+.editor :global(.activity-cohort-options) input { margin: 0; cursor: pointer }
+.editor :global(.field) { gap: 7px; font-size: .92rem }
+.editor :global(.field-hint) { font-size: .84rem; line-height: 1.5 }
+.editor :is(input:not([type=checkbox]), textarea, select, summary) { min-width: 0; font-weight: 400 }
+.editor textarea { resize: vertical; min-height: 100px }
+.editor :global(.activity-plan-upload) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0;
+  background: transparent;
+}
+.editor :global(.activity-plan-upload) > input[readonly] {
+  flex: 1 1 150px;
+  background: var(--canvas);
+  text-overflow: ellipsis;
+}
+.editor :global(.activity-file-actions) { gap: 8px }
+.editor :global(.activity-file-actions) :global(.button) {
+  padding: 0;
+  width: 46px;
+  height: 46px;
+  color: var(--accent);
+}
+.editor :global(.activity-file-actions) :global(.activity-danger) { color: var(--color-danger) }
+.editor :global(.activity-file-actions) svg { width: 20px; height: 20px }
+.editor :global(.activity-documents) > :global(.field) + :global(.field) {
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+.editor :global(.map-picker), .editor :global(.activity-editor-form) > :global(.form-error) { grid-column: 1 / -1 }
+.editor :global(.map-picker), .editor :global(.assignment-editor):not([hidden]) { display: grid; gap: 16px }
+.editor :global(.assignment-row) { border-block-start: 1px solid var(--line); padding: 12px 0; border-radius: 0 }
+.editor :global(.assignment-row-heading) { margin-bottom: 12px }
+.editor :global(.assignment-row-heading) h2 { font-size: 1rem; color: var(--accent) }
+.editor :global(.assignment-row-heading .activity-danger):enabled:hover {
+  background: transparent;
+  color: var(--color-danger);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.editor :global(.assignment-editor) > :global(.activity-card-actions) { justify-content: flex-end }
+.editor :global(.assignment-editor) > :global(.field) { max-width: 580px }
+.editor :global(.date-time-field) legend { font-size: 1rem; font-weight: 650 }
+.editor :global(.editor-grid) > :global(.face-guide-actions) { justify-content: flex-end; margin: 0 }
+@container desk (min-width: 960px) {
+  .editor :global(.activity-editor-form)[data-section=information] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(382px, 36%);
+    align-items: start;
+  }
+}
+@container panel (max-width: 590px) {
+  .editor :global(.activity-scope-fields), .editor :global(.editor-grid) { grid-template-columns: minmax(0,1fr) }
+}
+@container panel (max-width: 395px) {
+  .editor :global(.activity-plan-upload) > input[readonly] { flex-basis: 100% }
+  .editor :global(.activity-information-row) { gap: 12px }
+  .editor :global(.activity-information-row) label { font-size: .85rem }
+}
+@container desk (max-width: 540px) {
+  .heading { gap: 6px; margin-bottom: 16px }
+  .toolbar > [role=group] { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); width: 100% }
+  .toolbar > [role=group] button { justify-content: center }
+  .actions { width: 100% }
+  .actions button { flex: 1 1 auto }
+}

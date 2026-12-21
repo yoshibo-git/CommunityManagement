@@ -474,9 +474,12 @@ test('submission, history, notification and publication require the approved ver
   assert.deepEqual(awaitingCompletion.reviewSubmission, { attempt: approvedReview.lan_gui, sentAt: approvedReview.thoi_gian_gui });
   await response('GET', `activities/${created.id}/attendance-review`, 'facultyB', undefined, 403);
   await response('GET', `activities/${created.id}/attendance-review`, 'facultyA');
-  await response('POST', `activities/${created.id}/finalize`, 'staff', {}, 403);
+  await db.phien_diem_danh.update({ where: checkoutWhere, data: {
+    trang_thai: 'scheduled', thoi_gian_bat_dau: new Date(Date.now() + 30000), thoi_gian_ket_thuc: new Date(Date.now() + 60000),
+  } });
+  await response('POST', `activities/${created.id}/finalize`, 'staff', {}, 409);
   await response('POST', `activities/${created.id}/finalize`, 'facultyB', {}, 403);
-  await response('POST', `activities/${created.id}/finalize`, 'facultyA', {}, 503);
+  await response('POST', `activities/${created.id}/finalize`, 'facultyA', {}, 403);
   assert.equal(await db.thong_bao.count({ where: { id_hoat_dong: created.id, loai_thong_bao: 'NOTI-13' } }), 0);
   await db.phien_diem_danh.update({ where: checkoutWhere, data: { thoi_gian_ket_thuc: new Date(Date.now() + 60000) } });
   await db.chi_tiet_hoat_dong.update({
@@ -484,8 +487,12 @@ test('submission, history, notification and publication require the approved ver
   });
   await new Promise((done) => setTimeout(done, 5500));
   assert.equal((await db.hoat_dong.findUniqueOrThrow({ where: { id_hoat_dong: created.id } })).trang_thai, 'pending_completed');
-  await db.phien_diem_danh.update({ where: checkoutWhere, data: { thoi_gian_ket_thuc: new Date() } });
+  await db.phien_diem_danh.update({ where: checkoutWhere, data: {
+    trang_thai: 'closed', thoi_gian_bat_dau: new Date(Date.now() - 60000), thoi_gian_ket_thuc: new Date(),
+  } });
   await new Promise((done) => setTimeout(done, 5500));
+  assert.equal((await db.hoat_dong.findUniqueOrThrow({ where: { id_hoat_dong: created.id } })).trang_thai, 'pending_completed');
+  await Promise.all([1, 2].map(() => response('POST', `activities/${created.id}/finalize`, 'staff', {})));
   assert.equal(await db.thong_bao.count({ where: { id_hoat_dong: created.id, loai_thong_bao: 'NOTI-13' } }), 1);
   const completed = (await response('GET', 'system/workspace', 'studentA')).activities.find(({ id }) => id === created.id);
   assert.equal(completed.registrationStatus, 'completed');
@@ -621,7 +628,7 @@ test('external draft linked only to an organization cannot bypass approval', asy
   assert.equal((await editor(activity.id_hoat_dong)).canPublish, false);
   await publish(activity.id_hoat_dong, { ...details(3), name: activity.ten_hoat_dong }, 409);
   await response('PATCH', `activities/${activity.id_hoat_dong}/published-details`, 'staff', { name: 'Sửa sau công bố' }, 404);
-  await response('POST', `activities/${activity.id_hoat_dong}/finalize`, 'staff', {}, 403);
+  await response('POST', `activities/${activity.id_hoat_dong}/finalize`, 'staff', {}, 409);
   assert.equal(await db.yeu_cau_duyet_hoat_dong.count({ where: { id_hoat_dong: activity.id_hoat_dong } }), 0);
 });
 

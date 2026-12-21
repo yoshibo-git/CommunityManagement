@@ -17,7 +17,8 @@ export function taskStatus(status?: string) {
   return 'Chưa hoàn thành';
 }
 
-export function TaskCompletion({ activityId, activityTitle, taskId, name, status, enabled = true, description, type, assignee, startAt, endAt, deadlineAt, card, proxy, review }: {
+export function TaskCompletion({ activityId, activityTitle, taskId, name, status, enabled = true, description, type, assignee, startAt, endAt, deadlineAt, card, proxy, review, nameTrigger }: {
+  nameTrigger?: boolean;
   deadlineAt?: string | null; card?: boolean; proxy?: boolean; review?: boolean;
   activityId: number; activityTitle: string; taskId: number; name: string; status?: string; enabled?: boolean; description?: string | null;
   type?: string | null; assignee?: string; startAt?: string | null; endAt?: string | null;
@@ -106,23 +107,23 @@ export function TaskCompletion({ activityId, activityTitle, taskId, name, status
   }
 
   return <>
-    <button type="button" className={card ? 'button' : 'text-button task-detail-trigger'}
-      aria-label={card ? undefined : `${typeLabel}: ${name}`} aria-haspopup="dialog"
+    <button type="button" className={nameTrigger ? styles.assignmentName : card ? 'button' : 'text-button task-detail-trigger'}
+      aria-label={card || nameTrigger ? undefined : `${typeLabel}: ${name}`} aria-haspopup="dialog"
       onClick={() => { dialog.current?.showModal(); setOpen(true); }}>
-      {!card ? typeLabel : canReview ? 'Duyệt nhiệm vụ' : submitted ? 'Xem minh chứng' : canConfirm ? 'Xác nhận hoàn thành' : 'Xem nhiệm vụ'}
+      {nameTrigger ? name : !card ? typeLabel : canReview ? 'Duyệt nhiệm vụ' : submitted ? 'Xem minh chứng' : canConfirm ? 'Xác nhận hoàn thành' : 'Xem nhiệm vụ'}
     </button>
     <dialog ref={dialog} className={`surface task-detail-dialog ${styles.taskDialog}`} aria-labelledby={title}
       onClose={() => setOpen(false)} onCancel={(event) => { if (saving) event.preventDefault(); }}>
       <header>
-        <h2 id={title}>{canReview ? 'Duyệt nhiệm vụ' : card ? canConfirm ? 'Xác nhận nhiệm vụ' : 'Chi tiết nhiệm vụ' : name}</h2>
+        <h2 id={title}>{nameTrigger ? 'Chi tiết nhiệm vụ' : canReview ? 'Duyệt nhiệm vụ' : card ? canConfirm ? 'Xác nhận nhiệm vụ' : 'Chi tiết nhiệm vụ' : name}</h2>
         <DialogCloseButton disabled={saving} onClose={() => dialog.current?.close()} />
       </header>
       <dl className="activity-facts">
         <div className="full-width"><dt>Hoạt động</dt><dd>{activityTitle}</dd></div>
-        {card && <div><dt>Nhiệm vụ</dt><dd>{name}</dd></div>}
+        {(card || nameTrigger) && <div><dt>Nhiệm vụ</dt><dd>{name}</dd></div>}
         {type && <div><dt>Loại nhiệm vụ</dt><dd>{typeLabel}</dd></div>}
         {responsible && <div><dt>Người phụ trách</dt><dd>{responsible}</dd></div>}
-        <div><dt>Trạng thái</dt><dd><span className={card && !canConfirm && !canReview ? styles.taskStatusText : 'status-label'} data-status={overdue ? 'overdue' : displayStatus}>{taskStatus(overdue ? 'overdue' : displayStatus)}</span></dd></div>
+        <div><dt>Trạng thái</dt><dd><span className={nameTrigger || (card && !canConfirm && !canReview) ? styles.taskStatusText : 'status-label'} data-status={overdue ? 'overdue' : displayStatus}>{taskStatus(overdue ? 'overdue' : displayStatus)}</span></dd></div>
         {deadlineAt && <div><dt>Hạn hoàn thành</dt><dd>{displayDate(deadlineAt)}</dd></div>}
         {startAt && <div><dt>Bắt đầu</dt><dd>{displayDate(startAt)}</dd></div>}
         {endAt && <div><dt>Kết thúc</dt><dd>{displayDate(endAt)}</dd></div>}

@@ -47,7 +47,7 @@ export function EvidenceRecords({ items, manager = false, canSubmit = false }: {
         </div>
         <h3>{item.name}</h3>
         {item.sender && <p>Người nộp: {item.sender}</p>}
-        <p>Ghi nhận <strong>{item.points > 0 && '+'}{item.points} điểm</strong>
+        <p>Ghi nhận: <strong>+{item.points} điểm</strong>
           <span aria-hidden="true">•</span><span data-status={item.status}>{statusLabels[item.status] ?? 'Chưa xác định'}</span>
         </p>
         {item.reason && <p>Lý do xử lý: {item.reason}</p>}
@@ -155,7 +155,7 @@ function EvidenceReview({ item, onClose }: { item: Evidence; onClose: () => void
   </>;
 }
 
-function EvidenceSubmission({ item, canSubmit, onClose, onSent }: {
+export function EvidenceSubmission({ item, canSubmit, onClose, onSent }: {
   item: Evidence | null; canSubmit: boolean; onClose: () => void; onSent: () => void;
 }) {
   const editable = canSubmit && (!item || item.status === 'rejected');
@@ -212,7 +212,7 @@ function EvidenceSubmission({ item, canSubmit, onClose, onSent }: {
       onCancel={event => { if (saving) event.preventDefault(); }}>
       <header><h2 id="evidence-title">{item ? 'Chỉnh sửa minh chứng' : 'Nộp minh chứng'}</h2><DialogCloseButton disabled={saving} onClose={() => dialog.current?.close()} /></header>
       {item && <p className={styles.evidenceDetails}>{editable
-        ? `Lý do từ chối: ${item.reason || 'Chưa có thông tin'}. Khi xác nhận, bạn sẽ gửi một hồ sơ mới.`
+        ? `Lý do từ chối: ${item.reason || 'Chưa có thông tin'}`
         : `${statusLabels[item.status]}. Bạn chỉ có thể chỉnh sửa hồ sơ bị từ chối.`}</p>}
       <form onSubmit={event => { event.preventDefault(); void submit(event.currentTarget); }}>
         <fieldset disabled={saving} className={styles.evidenceFields}>
