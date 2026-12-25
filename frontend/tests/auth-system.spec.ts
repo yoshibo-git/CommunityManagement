@@ -143,10 +143,10 @@ for (const account of [
     } else {
       const student = account.role === 'sinh_vien';
       const tabs = page.getByRole('navigation', { name: student ? 'Điều hướng workspace' : 'Các mục hoạt động' });
-      const labels = student ? ['Khám phá hoạt động', 'Nhiệm vụ hoạt động', 'Minh chứng bên ngoài'] : ['Hoạt động', 'Điểm danh', 'Lịch sử hoạt động', 'Minh chứng'];
+      const labels = student ? ['Khám phá hoạt động', 'Nhiệm vụ hoạt động', 'Kê khai hoạt động bên ngoài'] : ['Hoạt động', 'Điểm danh', 'Lịch sử hoạt động', 'Minh chứng'];
       if (student) await expect(tabs.getByRole('link', { name: 'Kết quả tham gia' })).toHaveCount(0);
       await expect(tabs.getByRole('link')).toHaveText(student
-        ? ['Tổng quan', 'Khám phá hoạt động', 'Nhiệm vụ hoạt động', 'Minh chứng bên ngoài']
+        ? ['Tổng quan', 'Khám phá hoạt động', 'Nhiệm vụ hoạt động', 'Kê khai hoạt động bên ngoài']
         : labels);
       if (account.role === 'staff') {
         const group = page.getByRole('group', { name: 'Nhóm hoạt động' });

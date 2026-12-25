@@ -18,8 +18,8 @@ import { OfficerActivityList } from './officer-activity-cards';
 import { OfficerTaskCards, type AssignedActivity } from './officer-task-cards';
 import { remainingSeats, type ListedActivity } from '@/lib/officer-activities';
 
-export async function PersonalAssignments({ headers, taskActivity, linkToActivity, student }: {
-  headers: HeadersInit; taskActivity?: string; linkToActivity?: boolean; student?: boolean;
+export async function PersonalAssignments({ headers, taskActivity, linkToActivity }: {
+  headers: HeadersInit; taskActivity?: string; linkToActivity?: boolean;
 }) {
   const response = await fetch(backendUrl('system/my-assignments'), {
     headers, cache: 'no-store', signal: AbortSignal.timeout(10000),
@@ -27,7 +27,7 @@ export async function PersonalAssignments({ headers, taskActivity, linkToActivit
   if (response?.status === 401) redirect('/login');
   if (!response?.ok) return <div className="surface workspace-empty"><p role="alert">Không thể tải dữ liệu phân công. Vui lòng thử lại.</p></div>;
   const activities = await response.json() as AssignedActivity[];
-  return <OfficerTaskCards key={taskActivity} linkToActivity={linkToActivity} student={student}
+  return <OfficerTaskCards key={taskActivity} linkToActivity={linkToActivity}
     activities={taskActivity ? activities.filter(({ id }) => String(id) === taskActivity) : activities} />;
 }
 

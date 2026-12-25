@@ -25,7 +25,7 @@ export const facultyReviewPositions = ['truong_khoa', 'pho_khoa'];
 export const ctsvDepartmentCode = 'CTSV';
 export const departmentReviewPositions = ['truong_phong', 'pho_phong'];
 export const usesFacultyReview = (activity: ActivityScope) =>
-  activity.pham_vi === 'khoa';
+  activity.pham_vi === 'khoa' || (activity.pham_vi === 'khoa_hoc' && activity.id_khoa != null);
 
 export function canReviewActivity(officer: Officer, activity: ActivityScope) {
   if (officer.trang_thai !== 'active') return false;

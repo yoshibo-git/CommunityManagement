@@ -22,14 +22,17 @@ export function ActivityAssignments({ activity, canComplete = false, canComplete
           activityId={activity.id} activityTitle={activityTitle}
           taskId={row.id} name={row.name} status={row.status} description={row.description}
           type={row.type} assignee={assigneeLabel(row)} startAt={row.startAt} endAt={row.endAt}
-          deadlineAt={row.deadlineAt} proxy={manager && row.mine === false} review={manager && row.mine === false}
+          deadlineAt={row.deadlineAt} change={row.change} requestLimit={row.requestLimit}
+          proxy={manager && row.mine === false} review={manager && row.mine === false}
           enabled={manager ? canComplete && row.mine === false : canCompleteOwn && row.mine === true} />;
         const status = <span className={styles.assignmentStatus} data-status={row.status}>{taskStatus(row.status)}</span>;
         return <tr key={row.id}>
           <th scope="row">{trigger}</th>
-          <td data-label={columns[1]}>{assigneeLabel(row)}</td>
+          <td data-label={columns[1]}>{row.status === 'reassignment' ? 'Chưa phân công' : assigneeLabel(row)}</td>
           <td data-label={columns[2]}>{taskTypes[row.type ?? ''] ?? 'Chưa xác định'}</td>
-          <td data-label={columns[3]}>{status}</td>
+          <td data-label={columns[3]}>{status}
+            {row.change?.status === 'pending' && row.change.kind === 'extension' && <p>Chờ gia hạn</p>}
+          </td>
         </tr>;
       })}</tbody></table>
     </div> : <p>Chưa có nhiệm vụ hiển thị.</p>}

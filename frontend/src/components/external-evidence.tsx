@@ -22,7 +22,7 @@ export function EvidenceRecords({ items, manager = false, canSubmit = false }: {
   const visible = items.filter(item => (!status || item.status === status) &&
     [item.name, item.organization, item.sender].some(value => value?.toLocaleLowerCase('vi').includes(keyword)));
 
-  return <section className={styles.activityList} aria-label="Minh chứng bên ngoài">
+  return <section className={styles.activityList} aria-label="Kê khai hoạt động bên ngoài">
     <div className={`${styles.toolbar} ${styles.evidenceTools}`}>
       <label className={styles.evidenceSearch}>
         <Icon name="search" />

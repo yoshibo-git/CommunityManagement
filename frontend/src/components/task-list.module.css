@@ -1,0 +1,93 @@
+.panel {
+  container-type: inline-size;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--surface);
+  overflow-wrap: anywhere;
+}
+.panel > header, .row > div > p, .actions, .states {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.panel > header { justify-content: space-between; padding: 18px 22px }
+.panel > header span, .columns, .row > div > p, .assignee span, .deadline span { color: var(--muted); font-size: .86rem }
+.columns, .row {
+  display: grid;
+  grid-template-columns: minmax(0,1.15fr) minmax(0,1fr) 148px 140px 160px;
+  align-items: center;
+  padding: 18px 22px;
+  gap: 16px;
+  border-top: 1px solid var(--line);
+}
+.columns { padding-block: 12px; background: var(--canvas); font-weight: 600 }
+.columns > :last-child { text-align: right }
+.row h3, .row strong { font-size: .96rem; line-height: 1.45; font-weight: 650 }
+.row > div > p { margin-top: 5px; align-items: baseline }
+.row > div > p svg { flex: none; width: 15px; height: 15px; align-self: flex-start; margin-top: 3px }
+.reassignment {
+  margin-top:20px; padding-top:18px; border-top:1px solid var(--line);
+  text-align:left; overflow-wrap:anywhere;
+}
+.reassignment h3 {
+  display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap;
+  gap:8px; margin:0; font-size:1.05rem;
+}
+.reassignment h3 span {
+  padding:4px 12px; border-radius:999px; background:#fff3d6; color:#804500;
+  font-size:.85rem; font-weight:600;
+}
+.reassignment > p { margin:8px 0 16px; color:var(--muted); white-space:pre-wrap }
+.reassignment form {
+  grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; align-items:end;
+}
+.reassignment form > label { min-width:0 }
+.reassignment form > label:last-of-type, .reassignment :global(.form-actions) { grid-column:1/-1 }
+.reassignment :global(.form-actions) { justify-content:flex-end }
+.reassignment button { border-radius:999px; min-height:44px }
+@media (max-width:640px) {
+  .reassignment form { grid-template-columns:minmax(0,1fr) }
+  .reassignment button { flex:1 1 auto }
+}
+
+dialog.compact[data-intent] { width: min(540px, calc(100vw - 32px)); text-align: left }
+.compact .activity small { display: block; margin-bottom: 4px; font-size: .85rem; font-weight: 500; color: var(--muted) }
+.compact .activity { font-weight: 600; margin-bottom: 18px; overflow-wrap: anywhere }
+.compact form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px }
+.compact form > div:last-child { display: flex; justify-content: flex-end; border-top: 1px solid var(--line); padding-top: 16px }
+.compact button[type=submit] { flex: none; width: auto; min-width: 120px; background: #087850; color: white; border: none }
+.compact[data-intent=transfer] button[type=submit] { background: #be2536 }
+.compact button[type=submit]:hover { filter: brightness(.92) }
+.assignee { font-weight: 500; font-size: .93rem }
+.states { flex-wrap: wrap }
+.deadline { font-variant-numeric: tabular-nums; font-size: .9rem }
+.assignee span, .deadline span { display: none }
+.actions { justify-content: flex-end; flex-wrap: wrap }
+.actions > button {
+  min-height: 42px;
+  padding: 8px 13px;
+  border-radius: 12px;
+  font-size: .87rem;
+  font-weight: 600;
+}
+.actions > button[data-action] { color: white; background: #234ec7; border: 0 }
+.actions > button[data-action="accept"] { background: #087850 }
+.actions > button[data-action="decline"] { background: #be2536 }
+.actions > button[data-action="request"] { background: #ffdf89; color: #583700 }
+.actions > button[data-action="evidence"] { background: #6246aa }
+.code, .assignee small { display: block; color: var(--muted); font-size: .84rem; margin-top: 4px; font-weight: 400 }
+dialog > .actions { border-top: 1px solid var(--line); margin-top: 18px; padding-top: 16px }
+.actions > button:hover:not(:disabled) { filter: brightness(.92) }
+.states span[data-status="in_progress"] { background: #dcfce7; color: #166534 }
+@container (max-width: 980px) {
+  .columns { display: none }
+  .row { grid-template-columns: repeat(2,minmax(0,1fr)); align-items: start }
+  .assignee span, .deadline span { display: block }
+  .actions { grid-column: 1 / -1; border-top: 1px solid var(--line); padding-top: 12px }
+}
+@container (max-width: 540px) {
+  .panel > header, .row { padding: 16px }
+  .row { grid-template-columns: minmax(0,1fr); gap: 12px }
+  .deadline { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 6px }
+  .actions > button { flex: auto; min-height: 44px }
+}

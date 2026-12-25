@@ -35,7 +35,7 @@ export function SiteHeader({ initialTheme }: { initialTheme: Theme }) {
   return <>
     <header className="site-header">
       <div className="container header-inner">
-        <Link className="brand" href="/" aria-label="CM UTE — Trang chủ"><strong>CM <span>UTE</span></strong></Link>
+        <Link className="brand" href="/" aria-label="ACM UTE — Trang chủ"><strong>ACM <span>UTE</span></strong></Link>
         <div className="header-actions">{actions}</div>
         <ThemeMenu initialTheme={initialTheme} />
         <button className="icon-button menu-trigger" type="button" aria-label="Mở menu" aria-expanded={open} aria-controls="mobile-navigation" onClick={() => { dialog.current?.showModal(); setOpen(true); }}><Icon name="menu" /></button>

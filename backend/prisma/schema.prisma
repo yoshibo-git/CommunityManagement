@@ -195,6 +195,9 @@ model nguoi_dung {
   vai_tro                                                              vai_tro                   @relation(fields: [id_vai_tro], references: [id_vai_tro], onDelete: Restrict, onUpdate: Cascade, map: "fk_nguoi_dung_vai_tro")
   nguoi_nhan_thong_bao                                                 nguoi_nhan_thong_bao[]
   phan_cong_nhiem_vu                                                   phan_cong_nhiem_vu[]
+  task_requests_sent       yeu_cau_nhiem_vu[] @relation("TaskRequester")
+  task_requests_decided    yeu_cau_nhiem_vu[] @relation("TaskReviewer")
+  task_requests_received   yeu_cau_nhiem_vu[] @relation("TaskReplacement")
   thong_tin_sinh_trac                                                  thong_tin_sinh_trac?
 
   @@index([id_khoa], map: "idx_nguoi_dung_khoa")
@@ -216,6 +219,8 @@ model nguoi_nhan_thong_bao {
 }
 
 model phan_cong_nhiem_vu {
+  yeu_cau_nhiem_vu      yeu_cau_nhiem_vu[]
+  han_nop_minh_chung    DateTime? @db.DateTime(3)
   id_phan_cong          Int                @id @default(autoincrement()) @db.UnsignedInt
   id_chi_tiet_hoat_dong Int                @db.UnsignedInt
   id_nguoi_dung         Int                @db.UnsignedInt
@@ -230,6 +235,31 @@ model phan_cong_nhiem_vu {
 
   @@index([id_chi_tiet_hoat_dong], map: "idx_phan_cong_chi_tiet")
   @@index([id_nguoi_dung], map: "idx_phan_cong_nguoi_dung")
+}
+
+model yeu_cau_nhiem_vu {
+  id_yeu_cau     Int      @id @default(autoincrement()) @db.UnsignedInt
+  id_phan_cong   Int      @db.UnsignedInt
+  id_nguoi_gui   Int      @db.UnsignedInt
+  id_nguoi_duyet Int?     @db.UnsignedInt
+  id_nguoi_moi   Int?     @db.UnsignedInt
+  loai           String   @db.VarChar(16)
+  ly_do          String   @db.VarChar(1000)
+  han_cu         DateTime @db.DateTime(3)
+  han_de_xuat    DateTime? @db.DateTime(3)
+  trang_thai     String   @default("pending") @db.VarChar(16)
+  phan_hoi       String?  @db.VarChar(1000)
+  thoi_gian_gui  DateTime @default(now()) @db.DateTime(3)
+  thoi_gian_duyet DateTime? @db.DateTime(3)
+  phan_cong_nhiem_vu phan_cong_nhiem_vu @relation(fields: [id_phan_cong], references: [id_phan_cong], onDelete: Restrict, map: "fk_ycnv_task")
+  requester nguoi_dung @relation("TaskRequester", fields: [id_nguoi_gui], references: [id_nguoi_dung], onDelete: Restrict, map: "fk_ycnv_sender")
+  reviewer nguoi_dung? @relation("TaskReviewer", fields: [id_nguoi_duyet], references: [id_nguoi_dung], onDelete: Restrict, map: "fk_ycnv_reviewer")
+  replacement nguoi_dung? @relation("TaskReplacement", fields: [id_nguoi_moi], references: [id_nguoi_dung], onDelete: Restrict, map: "fk_ycnv_replacement")
+
+  @@index([id_phan_cong, id_yeu_cau], map: "idx_ycnv_task")
+  @@index([id_nguoi_gui], map: "idx_ycnv_sender")
+  @@index([id_nguoi_duyet], map: "idx_ycnv_reviewer")
+  @@index([id_nguoi_moi], map: "idx_ycnv_replacement")
 }
 
 /// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments

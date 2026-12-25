@@ -20,21 +20,14 @@ type ActivityCardProps = {
   detail: string;
   status: { code: string; label: string } | null;
   registrationLabel?: string;
-  now: number;
-  attendance: boolean;
-  children: ReactNode;
 };
 
-export function ActivityCard({ activity, detail, status, registrationLabel, now, attendance, children }: ActivityCardProps) {
+export function ActivityCard({ activity, detail, status, registrationLabel }: ActivityCardProps) {
   return <SharedCard item={activity} detail={detail} titleId={`student-activity-${activity.id}`}
     description={activity.description} status={<>
       <StatusBadge status={status?.code ?? activity.status}>{status?.label ?? activityStatusLabel(activity.status)}</StatusBadge>
       {registrationLabel && activity.registrationStatus && <StatusBadge status={activity.registrationStatus}>{registrationLabel}</StatusBadge>}
-    </>}>
-    {attendance
-      ? <AttendanceLauncher activity={activity} now={now} />
-      : children}
-  </SharedCard>;
+    </>} />;
 }
 
 export function AttendanceLauncher({ activity, now }: { activity: SystemActivity; now: number }) {

@@ -21,7 +21,7 @@ export function ActivityMedia({ src, preview = false }: { src?: string | null; p
     {/* eslint-disable-next-line @next/next/no-img-element -- Draft images require the browser session and previews use blob URLs. */}
     <img src={src} alt="Ảnh minh họa hoạt động" loading="lazy" onError={() => setFailed(src)} />
     {preview && <>
-      <button type="button" className="button button-outline activity-media-view" aria-label="Xem ảnh minh họa" onClick={() => dialog.current?.showModal()}>Xem</button>
+      <button type="button" className="activity-media-view" aria-label="Xem ảnh minh họa" aria-haspopup="dialog" onClick={() => dialog.current?.showModal()} />
       <ActivityImageDialog src={src} dialog={dialog} />
     </>}
   </div>;

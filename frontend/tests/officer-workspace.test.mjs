@@ -34,6 +34,10 @@ test('officer tabs, permissions and notification deep links use only the require
   let showUpcomingActivity = false;
   const showExamples = Boolean(process.env.CM_REMAINING_SCREENSHOTS);
   let discoveryExamples = false;
+  const proposal = {
+    id_de_xuat: 85, ten_hoat_dong: 'Lao động công ích', trang_thai: 'pending', hoat_dong: null,
+    don_vi_ben_ngoai: { ten_don_vi: 'Trung tâm hỗ trợ cộng đồng Đà Nẵng', loai_don_vi: 'Tổ chức xã hội' },
+  };
   const publicActivity = { id: 61, name: 'Ngày hội tình nguyện UTE', status: 'completed', scopeLabel: 'Toàn trường', location: 'Hội trường A', startAt: '2026-12-01T01:00:00Z' };
   const participantActivity = {
     ...publicActivity, registrationStatus: 'completed', awardedPoints: 2, points: 2, capacity: 40, registrations: 20,
@@ -69,6 +73,13 @@ test('officer tabs, permissions and notification deep links use only the require
       author: 'CM UTE', publishedAt: '2026-12-01T01:00:00Z', editedAt: null,
     }] : [], nextCursor: null };
     else if (path === 'activities/scope-options' && (account === accounts.d || account === accounts.f)) payload = { faculties: [], cohorts: [] };
+    else if (path === 'proposals' && account === accounts.d) payload = [
+      proposal, { ...proposal, id_de_xuat: 84, ten_hoat_dong: 'Ngày xanh', trang_thai: 'approved', hoat_dong: { id_hoat_dong: 21 } },
+    ];
+    else if (path === 'proposals/85' && account === accounts.d) payload = {
+      ...proposal, ben_lien_he: 'Nguyễn An', email_lien_he: 'lienhe.congdong@example.test', so_dien_thoai: null,
+      mo_ta: null, dia_diem: null, planName: 'ke-hoach.pdf', planUrl: '/api/backend/proposals/85/plan',
+    };
     else if (path === 'users/departments/options' && account === accounts.f) payload = [];
     else if (path === 'activities' && req.method === 'GET') payload = { items: showExamples ? [publicActivity] : [] };
     else if (path === 'proposals/public' && req.method === 'POST' && !account) {
@@ -523,7 +534,7 @@ test('officer tabs, permissions and notification deep links use only the require
   const upcomingTitle = upcomingRow.getByRole('link', { name: discoverableActivity.name, exact: true });
   await expect(upcomingTitle).toHaveCSS('text-decoration-line', 'underline');
   await expect(upcomingRow.getByText('Xem chi tiết')).toHaveCount(0);
-  await expect(upcomingRow.getByRole('button', { name: 'Hủy', exact: true })).toBeEnabled();
+  await expect(upcomingRow.locator('footer :is(button, a)')).toHaveCount(0);
   const calendar = page.getByRole('region', { name: 'Lọc theo ngày bắt đầu' });
   for (const width of [320, 768, 1024, 1440]) {
     await page.setViewportSize({ width, height: 900 });
@@ -533,8 +544,8 @@ test('officer tabs, permissions and notification deep links use only the require
   }
   await calendar.getByRole('button', { name: /^Ngày / }).first().click();
   await expect(calendar.getByRole('button', { pressed: true })).toHaveCount(1);
-  await upcomingRow.getByText('Xem nhanh').click();
-  await expect(upcomingRow.getByText(/^Kết thúc lúc/)).toBeVisible();
+  await expect(upcomingRow.getByText('Xem nhanh')).toHaveCount(0);
+  await expect(upcomingRow.locator('time')).toBeVisible();
   const statusControl = page.getByRole('combobox', { name: 'Trạng thái hoạt động' });
   await statusControl.selectOption('pending');
   await expect(upcomingRow).toHaveCount(0);
@@ -564,15 +575,8 @@ test('officer tabs, permissions and notification deep links use only the require
   showReviewStates = true;
   await page.goto(root + '/system?view=activities');
   const reviewRows = page.getByRole('region', { name: 'Kết quả hoạt động' });
-  const sizes = [];
-  for (const name of ['Công bố', 'Đã công bố', 'Hết hạn']) {
-    const button = reviewRows.getByRole('button', { name, exact: true });
-    await expect(button).toBeVisible();
-    const { x, width, height } = await button.boundingBox();
-    sizes.push({ x, width, height });
-  }
-  assert.deepEqual(sizes[0], sizes[1]);
-  assert.deepEqual(sizes[0], sizes[2]);
+  await expect(reviewRows.locator('article footer :is(button, a)')).toHaveCount(0);
+  await expect(reviewRows.locator('article h3 a')).toHaveCount(3);
   const publishedRow = reviewRows.getByRole('article').filter({ hasText: discoverableActivity.name });
   const sorting = reviewRows.getByRole('combobox', { name: 'Sắp xếp' });
   await sorting.selectOption('desc');
@@ -704,6 +708,20 @@ test('officer tabs, permissions and notification deep links use only the require
     await expect(page.getByRole('heading', { name: 'Hồ sơ cá nhân', exact: true })).toBeVisible();
     await expect(page.getByRole('link', { name: 'Quay lại', exact: true })).toHaveCount(0);
   }
+  await signIn('d');
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(root + '/system?view=proposals');
+    const inbox = page.getByRole('region', { name: 'Danh sách đề xuất' });
+    await expect(inbox.getByRole('link', { name: /Ngày xanh/ })).toHaveAttribute('href', '/system?view=activities&activity=21');
+    await inbox.getByRole('link', { name: /Chuẩn bị hồ sơ/ }).click();
+    const sender = page.getByRole('region', { name: 'Thông tin đơn vị gửi đề xuất' });
+    await expect(sender.locator('dt')).toHaveText(['Tên đơn vị', 'Loại đơn vị', 'Người liên hệ', 'Email', 'Số điện thoại']);
+    await expect(sender.locator('dd')).toHaveText(['Trung tâm hỗ trợ cộng đồng Đà Nẵng', 'Tổ chức xã hội', 'Nguyễn An', 'lienhe.congdong@example.test', 'Chưa cung cấp']);
+    await expect(page.locator('#activity-name')).toHaveValue(proposal.ten_hoat_dong);
+    await expect(page.getByRole('button', { name: 'Gửi xét duyệt', exact: true })).toBeVisible();
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  }
   await signIn('f');
   await page.goto(root + '/system?view=overview');
   await expect(page).toHaveURL(root + '/system?view=accounts');
@@ -833,14 +851,9 @@ test('officer tabs, permissions and notification deep links use only the require
     await expect(page.getByText(/^Khả dụng \d+ hoạt động/)).toHaveCount(0);
     await expect(cards).toHaveCount(suffix ? 3 : 10);
     const first = cards.first();
-    if (suffix) {
-      await expect(cards.getByRole('button', { name: 'Tham gia ngay' })).toHaveCount(0);
-      await expect(first.getByRole('button', { name: 'Hủy đăng ký' })).toBeEnabled();
-    } else {
-      await expect(first.getByRole('button', { name: 'Tham gia ngay' })).toHaveCSS('background-color', 'rgb(8, 121, 82)');
-      await expect(first.locator('[data-status="published"]')).toHaveCSS('border-radius', '20px');
-    }
-    await expect(cards.getByRole('link')).toHaveCount(0);
+    await expect(cards.locator('footer :is(button, a)')).toHaveCount(0);
+    await expect(cards.locator('h3 a')).toHaveCount(suffix ? 3 : 10);
+    if (!suffix) await expect(first.locator('[data-status="published"]')).toHaveCSS('border-radius', '20px');
     await expect(first.locator('progress')).toHaveAttribute('max', '25');
     const rail = await page.locator('aside[aria-label="Thanh bên"]').boundingBox();
     const card = await first.boundingBox();
@@ -849,17 +862,15 @@ test('officer tabs, permissions and notification deep links use only the require
     await expect(page.getByRole('contentinfo')).toHaveCount(0);
     const main = await page.getByRole('main').boundingBox();
     assert.ok(main.y + main.height - list.y - list.height >= 47);
-    await expect(cards.nth(suffix ? 0 : 1).getByRole('button', { name: 'Hủy đăng ký' })).toHaveCSS('background-color', 'rgb(196, 43, 59)');
-    await expect(cards.nth(suffix ? 1 : 2).getByRole('button', { name: 'Mở trình điểm danh' })).toBeEnabled();
     await expect(cards.locator('.status-label, .button:not(dialog button), .activity-result-actions')).toHaveCount(0);
     await page.evaluate(() => document.fonts.ready);
     if (process.env.CM_ACTIVITY_PAIR) await page.screenshot({ path: join(process.env.CM_ACTIVITY_PAIR, `${file}.png`) });
     await expect(back).toHaveCount(0);
     const activityName = first.getByRole('heading', { name: suffix ? 'Chủ nhật xanh tại bán đảo Sơn Trà' : 'Kết nối cộng đồng', exact: true });
     await expect(activityName).toHaveCSS('text-decoration-line', 'none');
-    await activityName.click();
-    await expect(page).toHaveURL(root + '/system?view=activities' + suffix);
-    await page.goto(root + `/system?view=activities&activity=${suffix ? 100 : 63}${suffix}`);
+    await activityName.getByRole('link').click();
+    await expect(page).toHaveURL(root + `/system?view=activities&activity=${suffix ? 100 : 63}${suffix}`);
+    await expect(page.getByRole('button', { name: suffix ? 'Hủy đăng ký' : 'Đăng ký ngay', exact: true })).toBeEnabled();
     await expect(back).toBeVisible();
     await back.click();
     await expect(page).toHaveURL(root + '/system?view=activities' + suffix);
@@ -915,13 +926,15 @@ test('officer tabs, permissions and notification deep links use only the require
   await page.getByRole('button', { name: 'Xóa tìm kiếm' }).click();
   await studentSearch.fill('kết nối');
   await expect(page.locator('main article')).toHaveCount(1);
-  await page.getByRole('button', { name: 'Tham gia ngay' }).click();
+  await page.locator('main article h3 a').click();
+  await page.getByRole('button', { name: 'Đăng ký ngay', exact: true }).click();
   await expect(page.getByRole('dialog', { name: 'Xác nhận đăng ký hoạt động' })).toBeVisible();
   await page.keyboard.press('Escape');
-  await studentSearch.clear();
+  await back.click();
   await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
   await expect(page.locator('main article')).toHaveCount(12);
-  await page.getByRole('article', { name: attendanceActivity.name }).getByRole('button', { name: 'Mở trình điểm danh' }).click();
+  await page.getByRole('article', { name: attendanceActivity.name }).getByRole('link', { name: attendanceActivity.name }).click();
+  await page.getByRole('button', { name: 'Mở trình điểm danh' }).click();
   const attendanceDialog = page.getByRole('dialog', { name: attendanceActivity.name });
   await expect(attendanceDialog.getByRole('button', { name: 'Tiến hành xác thực' })).toBeEnabled();
   await expect(attendanceDialog.getByRole('button', { name: 'Xác thực GPS' })).toHaveAttribute('aria-pressed', 'true');
@@ -936,6 +949,7 @@ test('officer tabs, permissions and notification deep links use only the require
   await expect(attendanceDialog.getByText('Bán kính điểm danh: 150 m')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(attendanceDialog).toBeHidden();
+  await back.click();
   await page.setViewportSize({ width: 1280, height: 900 });
   for (const mode of ['dark', 'eye-care']) {
     await page.context().addCookies([{ name: 'cm_theme', value: mode, url: root }]);
@@ -949,6 +963,28 @@ test('officer tabs, permissions and notification deep links use only the require
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   }
   discoveryExamples = false;
+  await signIn('f');
+  await page.goto(root + '/system?view=accounts');
+  await expect(page.getByRole('cell', { name: 'Sinh viên kiểm thử' })).toBeVisible();
+  const logout = page.getByRole('button', { name: 'Đăng xuất', exact: true });
+  await page.route('**/api/backend/auth/logout', route => route.fulfill({ status: 503, json: {} }), { times: 1 });
+  await logout.click();
+  await expect(page.getByText('Không thể đăng xuất. Vui lòng thử lại.', { exact: true })).toBeVisible();
+  await expect(logout).toBeVisible();
+  const afterLogout = [];
+  await page.route('**/api/backend/auth/logout', async route => {
+    await page.route('**/api/backend/**/options', rejectReload);
+    await page.route('**/api/backend/activities/scope-options', rejectReload);
+    await route.fulfill({ json: { success: true }, headers: { 'set-cookie': 'cm_sid=; Path=/; Max-Age=0' } });
+  });
+  function rejectReload(route) {
+    afterLogout.push(new URL(route.request().url()).pathname);
+    return route.fulfill({ status: 401, json: { code: 'AUTH_REQUIRED' } });
+  }
+  await logout.click();
+  await expect(page).toHaveURL(root + '/login');
+  assert.deepEqual(afterLogout, []);
+  await expect(page.getByText('Không thể tải danh mục khoa và đơn vị công tác.')).toHaveCount(0);
   await page.context().clearCookies();
   assert.ok(requests.every(({ method, path }) => method === 'GET' || /^notifications\/[1-3]\/read$/.test(path) || path === 'activities/1/tasks/2/complete' || path === 'proposals/public'));
 });

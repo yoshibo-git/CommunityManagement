@@ -81,19 +81,12 @@
   background:color-mix(in srgb,var(--line) 45%,var(--surface));
 }
 .card > :global(.activity-media) > svg { width:42px; height:42px }
-.card :global(.activity-media-view) {
-  z-index:2;
-  inset:auto 10px 10px auto;
-  min-height:44px;
-  padding-inline:15px;
-  border-radius:12px;
-  border-color:#ffffff75;
-}
-.card :global(.activity-media-view):focus-visible { outline-color:white; box-shadow:0 0 0 6px #101e38 }
 .card :global(.activity-lightbox) > img { position:static; height:auto; object-fit:contain }
 .body { flex:1; padding:var(--inset); display:flex; flex-direction:column; align-items:flex-start; gap:6px }
-.body :global(.activity-status-label) { font-size:.85rem; line-height:1.4; padding:4px 12px }
-.body :global(.activity-status-label)::before { content:''; width:7px; height:7px; border-radius:50%; background:currentColor }
+.badges > span:not(.points) {
+  border-radius:20px; padding:4px 10px; font-size:.8125rem; font-weight:600;
+  line-height:inherit; text-decoration:none;
+}
 .body :global(.activity-status-label)[data-status=published] { background:var(--tint); color:var(--accent) }
 .body :global(.activity-status-label)[data-status=progress] {
   color:var(--positive);

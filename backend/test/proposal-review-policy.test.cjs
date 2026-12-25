@@ -71,33 +71,75 @@ test('Public requires whole-campus scope, matching approval and publication evid
   assert.equal(hasPublicActivityEvidence({ ...activity, yeu_cau_duyet_hoat_dong: [] }), false);
 });
 
-test('approval opens the draft for publication and does not publish by itself', async () => {
+test('approval validates the calendar and publishes once without a chair or checkout', async () => {
+  const row = { id_hoat_dong: 3, id_nguoi_tao: 1, trang_thai: 'draft', ten_hoat_dong: 'UTE', pham_vi: 'khoa_hoc', id_khoa: 'CNS' };
+  const start = new Date('2090-05-01T12:30:00+07:00');
+  const savedDetail = { id_chi_tiet_hoat_dong: 4, thoi_gian_bat_dau: start,
+    thoi_gian_ket_thuc: new Date('2090-05-01T14:00:00+07:00'), yeu_cau_check_out: true };
+  const version = require('node:crypto').createHash('sha256').update(JSON.stringify({ row, savedDetail, cohortIds: [] })).digest('hex');
   const submitted = { id_hoat_dong: 3, id_nguoi_gui: 1, trang_thai: 'pending',
-    anh_chup_ho_so: { row: { pham_vi: 'khoa_hoc', id_khoa: 'CNS' } },
-    hoat_dong: { trang_thai: 'pending_approve', ten_hoat_dong: 'UTE' } };
+    anh_chup_ho_so: { row, version }, hoat_dong: { ...row, trang_thai: 'pending_approve' } };
   const emitted = [];
+  const sessions = [{ loai_diem_danh: 'check_in' }];
+  const tasks = [{ loai_nhiem_vu: 'member', id_nguoi_dung: 2 }];
+  const other = { thoi_gian_bat_dau: new Date('2090-05-01T09:00:00+07:00'), thoi_gian_ket_thuc: new Date('2090-05-01T11:00:00+07:00'),
+    hoat_dong: { trang_thai: 'pending_approve' } };
   const tx = {
     $queryRaw: async () => [],
-    nguoi_dung: { findUnique: async () => ({ trang_thai: 'active', id_phong_ban: 'CTSV',
-      loai_nguoi_dung: 'pho_phong', vai_tro: { ten_vai_tro: 'can_bo_chuc_nang' } }) },
+    nguoi_dung: {
+      findUnique: async () => ({ trang_thai: 'active', id_khoa: 'CNS', loai_nguoi_dung: 'pho_khoa', vai_tro: { ten_vai_tro: 'can_bo_khoa' } }),
+      findFirst: async () => ({ id_nguoi_dung: 1 }),
+      findMany: async () => [{ id_nguoi_dung: 2, vai_tro: { ten_vai_tro: 'can_bo_chuc_nang' } }],
+    },
+    hoat_dong_khoa_hoc: { findMany: async () => [] },
+    chi_tiet_hoat_dong: {
+      findUnique: async () => savedDetail,
+      findUniqueOrThrow: async () => savedDetail,
+      findMany: async ({ where }) => {
+        assert.equal(where.id_hoat_dong.not, 3);
+        assert.equal(where.thoi_gian_ket_thuc.gt.toISOString(), '2090-05-01T03:30:00.000Z');
+        assert.equal(where.thoi_gian_bat_dau.lt.toISOString(), '2090-05-01T09:00:00.000Z');
+        return other.thoi_gian_ket_thuc > where.thoi_gian_ket_thuc.gt ? [other] : [];
+      },
+    },
+    phan_cong_nhiem_vu: { findMany: async () => tasks, count: async () => 0,
+      updateMany: async ({ where, data }) => {
+        assert.equal(where.han_nop_minh_chung, null);
+        assert.equal(data.han_nop_minh_chung.toISOString(), where.loai_nhiem_vu === 'logistics'
+          ? '2090-04-29T16:59:59.999Z' : '2090-05-01T16:59:59.999Z');
+      } },
+    dang_ky_hoat_dong: { count: async () => 0 },
+    phien_diem_danh: { findMany: async () => sessions },
     hoat_dong: { update: async ({ data }) => Object.assign(submitted.hoat_dong, data) },
     yeu_cau_duyet_hoat_dong: {
-      findUnique: async () => submitted,
+      findUnique: async ({ select }) => select ? { ...submitted, hoat_dong: { chi_tiet_hoat_dong: { phan_cong_nhiem_vu: tasks } } } : submitted,
+      findFirst: async () => ({ id_yeu_cau_duyet: 22 }),
       update: async ({ data }) => Object.assign(submitted, data),
     },
     thong_bao: { create: async ({ data }) => emitted.push(data) },
   };
   const service = new ActivitiesService({ runInTransaction: (run) => run(tx) }, { lockForWrite: async () => {} });
-  const reviewer = { id: 2, role: 'can_bo_chuc_nang' };
-  await service.decideReview(reviewer, 22, 'approved');
+  const approve = () => service.decideReview({ id: 2, role: 'can_bo_khoa' }, 22, 'approved');
+  await assert.rejects(approve, /2 giờ/);
+  other.thoi_gian_ket_thuc = new Date('2090-05-01T10:30:00+07:00');
+  assert.equal(submitted.trang_thai, 'pending');
+  assert.equal(emitted.length, 0);
+  submitted.hoat_dong.ten_hoat_dong = 'Changed';
+  await assert.rejects(approve, /Hồ sơ đã thay đổi/);
+  submitted.hoat_dong.ten_hoat_dong = row.ten_hoat_dong;
+  await approve();
+  await approve();
   assert.equal(submitted.trang_thai, 'approved');
-  assert.equal(submitted.hoat_dong.trang_thai, 'draft');
-  assert.equal(emitted[0].id_yeu_cau_duyet, 22);
-  assert.equal(emitted[0].nguoi_nhan_thong_bao.create.id_nguoi_dung, 1);
+  assert.equal(submitted.hoat_dong.trang_thai, 'published');
+  assert.deepEqual(emitted.map(n => n.loai_thong_bao), ['NOTI-03', 'ACTIVITY_REVIEW_DECIDED']);
+  assert.deepEqual(emitted[0].nguoi_nhan_thong_bao.create, [{ id_nguoi_dung: 2 }]);
+  assert.equal(emitted[1].id_yeu_cau_duyet, 22);
+  assert.equal(emitted[1].nguoi_nhan_thong_bao.create.id_nguoi_dung, 1);
 });
 
 test('first external submission links one draft and persists the pending state with its snapshot', async () => {
   const writes = [];
+  const calendar = [];
   const tx = {
     $queryRaw: async () => [],
     hoat_dong: {
@@ -105,7 +147,7 @@ test('first external submission links one draft and persists the pending state w
       update: async ({ data }) => writes.push(['state', data]),
     },
     hoat_dong_khoa_hoc: { deleteMany: async () => {} },
-    chi_tiet_hoat_dong: { upsert: async ({ create }) => ({ ...create, id_chi_tiet_hoat_dong: 15 }) },
+    chi_tiet_hoat_dong: { findMany: async () => calendar, upsert: async ({ create }) => ({ ...create, id_chi_tiet_hoat_dong: 15 }) },
     nguoi_dung: { findMany: async () => [{ id_nguoi_dung: 2, id_phong_ban: 'CTSV', loai_nguoi_dung: 'pho_phong' }] },
     yeu_cau_duyet_hoat_dong: {
       findUnique: async () => null,
@@ -124,12 +166,26 @@ test('first external submission links one draft and persists the pending state w
     },
   };
   const service = new ActivitiesService({ runInTransaction: (run) => run(tx) }, { lockForWrite: async () => {} }, {}, proposals);
-  const start = Math.ceil((Date.now() + 7 * 86400000) / 300000) * 300000;
-  const result = await service.save({ id: 1, role: 'staff' }, {
+  const start = Date.parse('2090-01-02T00:30:00+07:00');
+  const submit = () => service.save({ id: 1, role: 'staff' }, {
     name: 'Đề xuất', proposalId: 5, submitReview: true, submissionId: randomUUID(), scope: 'toan_truong',
     startAt: new Date(start).toISOString(), endAt: new Date(start + 3600000).toISOString(),
     location: 'UTE', latitude: 16, longitude: 108,
   });
+  const other = { thoi_gian_bat_dau: new Date(start - 3600000), thoi_gian_ket_thuc: new Date(start + 300000),
+    hoat_dong: { trang_thai: 'pending_approve', yeu_cau_duyet_hoat_dong: [] } };
+  calendar.push(other);
+  await assert.rejects(submit, /2 giờ/);
+  other.hoat_dong = { trang_thai: 'draft', yeu_cau_duyet_hoat_dong: [{ trang_thai: 'approved' }] };
+  await assert.rejects(submit, /2 giờ/);
+  other.hoat_dong.trang_thai = 'completed';
+  other.thoi_gian_ket_thuc = new Date('2090-01-02T00:00:00+07:00');
+  await assert.rejects(submit, /2 giờ/);
+  assert.equal(writes.length, 0);
+  other.thoi_gian_ket_thuc = new Date('2090-01-01T23:55:00+07:00');
+  calendar.push({ ...other, thoi_gian_ket_thuc: new Date(start + 300000),
+    hoat_dong: { trang_thai: 'draft', yeu_cau_duyet_hoat_dong: [{ trang_thai: 'rejected' }] } });
+  const result = await submit();
   assert.deepEqual(result, { id: 10, status: 'pending_approve', reviewId: 20 });
   const byKind = Object.fromEntries(writes);
   assert.equal(byKind.activity.id_de_xuat, 5);

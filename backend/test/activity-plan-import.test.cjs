@@ -6,7 +6,7 @@ const { read, utils, write } = require('xlsx');
 const { readActivityPlanFields, readActivitySpreadsheet } = require('../dist/modules/activities/activity-plan-import');
 const { ActivitiesService } = require('../dist/modules/activities/activities.service');
 
-function sample() {
+function sample(withAssignment = true) {
   const originalname = 'mau_ke_hoach.xlsx';
   const workbook = read(readFileSync(join(__dirname, '../../frontend/templates', originalname)));
   const information = workbook.Sheets['Kế hoạch hoạt động'];
@@ -17,9 +17,29 @@ function sample() {
   utils.sheet_to_json(information, { header: 1, blankrows: true }).forEach(([label], index) => {
     if (Object.hasOwn(values, label)) utils.sheet_add_aoa(information, [[values[label]]], { origin: `B${index + 1}` });
   });
-  utils.sheet_add_aoa(workbook.Sheets['Phân công nhiệm vụ'], [['Trưởng BTC', 'Điều phối', 'canbo_cns', '']], { origin: 'A5' });
+  if (withAssignment) utils.sheet_add_aoa(workbook.Sheets['Phân công nhiệm vụ'], [['Trưởng BTC', 'Điều phối', 'canbo_cns', '']], { origin: 'A5' });
   return { originalname, buffer: write(workbook, { type: 'buffer', bookType: 'xlsx' }) };
 }
+
+test('imports a plan without assignments with or without the template leader label', () => {
+  const sheets = readActivitySpreadsheet(sample(false), false);
+  const tasks = sheets.find(sheet => sheet.name === 'Phân công nhiệm vụ');
+  assert.deepEqual(readActivityPlanFields(sheets).assignments, []);
+  tasks.rows[4] = [];
+  assert.deepEqual(readActivityPlanFields(sheets).assignments, []);
+  tasks.rows.length = 4;
+  assert.deepEqual(readActivityPlanFields(sheets).assignments, []);
+});
+
+test('does not silently discard incomplete assignments', () => {
+  const sheets = readActivitySpreadsheet(sample(false), false);
+  const tasks = sheets.find(sheet => sheet.name === 'Phân công nhiệm vụ');
+  tasks.rows[4] = ['Chủ toạ', 'Điều phối'];
+  assert.throws(() => readActivityPlanFields(sheets), /dòng 5/);
+  tasks.rows[4] = ['Trưởng BTC'];
+  tasks.rows[5] = ['Thành viên', 'Hỗ trợ', 'sv01'];
+  assert.throws(() => readActivityPlanFields(sheets), /dòng 5/);
+});
 
 test('reads the sample plan and renders its spreadsheet preview as text', () => {
   const file = sample();

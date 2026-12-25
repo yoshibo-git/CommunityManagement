@@ -1,7 +1,7 @@
 import { hasPublicActivityEvidence, publicCardEligibility, publicActivityEvidence } from '../activities/public-activity-policy';
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { activityImageUrl } from '../activities/activity-image';
-import { taskDeadline } from '../../common/task-deadline';
+import { activeAssignment, latestTaskRequest, taskDeadline, taskTiming } from '../../common/task-deadline';
 import sanitize from 'sanitize-html';
 import { PrismaService } from '../../prisma/prisma.service';
 
@@ -87,7 +87,7 @@ export class PublicContentService {
       id_hoat_dong: activityId,
       OR: [visibleActivities, {
         trang_thai: { notIn: ['draft', 'pending_approve'] },
-        chi_tiet_hoat_dong: { phan_cong_nhiem_vu: { some: { id_nguoi_dung: userId } } },
+        chi_tiet_hoat_dong: { phan_cong_nhiem_vu: { some: { ...activeAssignment, id_nguoi_dung: userId } } },
       }],
     };
     const records = await this.prisma.hoat_dong.findMany({
@@ -103,11 +103,12 @@ export class PublicContentService {
       },
     });
     const assignments = activityId !== undefined && records.length ? await this.prisma.phan_cong_nhiem_vu.findMany({
-      where: { chi_tiet_hoat_dong: { hoat_dong: where },
+      where: { ...activeAssignment, chi_tiet_hoat_dong: { hoat_dong: where },
         OR: [{ id_nguoi_dung: userId }, { chi_tiet_hoat_dong: { hoat_dong: visibleActivities } }] },
       orderBy: [{ loai_nhiem_vu: 'asc' }, { id_phan_cong: 'asc' }],
       select: {
         id_phan_cong: true, id_nguoi_dung: true, ten_nhiem_vu: true, mo_ta_nhiem_vu: true, loai_nhiem_vu: true, trang_thai: true,
+        han_nop_minh_chung: true, yeu_cau_nhiem_vu: latestTaskRequest,
         thoi_gian_bat_dau: true, thoi_gian_ket_thuc: true,
         nguoi_dung: { select: { ho_ten: true } },
       },
@@ -121,7 +122,9 @@ export class PublicContentService {
       ...(assignments && { assignments: assignments.map((task) => ({
         id: task.id_phan_cong, name: task.ten_nhiem_vu, description: task.mo_ta_nhiem_vu,
         type: task.loai_nhiem_vu, status: task.trang_thai, assignee: task.nguoi_dung.ho_ten, mine: task.id_nguoi_dung === userId,
-        deadlineAt: row.chi_tiet_hoat_dong && taskDeadline(row.chi_tiet_hoat_dong, task.loai_nhiem_vu),
+        ...(row.chi_tiet_hoat_dong && (task.id_nguoi_dung === userId
+          ? taskTiming(row.chi_tiet_hoat_dong, row.trang_thai, task, userId)
+          : { deadlineAt: taskDeadline(row.chi_tiet_hoat_dong, task.loai_nhiem_vu, task.han_nop_minh_chung) })),
         startAt: task.thoi_gian_bat_dau, endAt: task.thoi_gian_ket_thuc,
       })) }),
     })) };

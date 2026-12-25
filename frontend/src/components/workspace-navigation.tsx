@@ -42,11 +42,11 @@ function useDestinations(user: User) {
       review || view === 'reviews' || ((view === 'activities' || view === null) && !query.has('proposal'))),
       item('Đề xuất bên ngoài', 'proposals', 'document', view === 'proposals' || (view === 'activities' && query.has('proposal'))),
       item('Điểm danh', 'attendance', 'check'),
-      item('Duyệt nhiệm vụ', 'tasks', 'document'), item('Duyệt minh chứng', 'evidenceReview', 'upload'));
+      item('Duyệt nhiệm vụ', 'tasks', 'document'), item('Duyệt kê khai', 'evidenceReview', 'upload'));
   } else {
     sections.push(item('Khám phá hoạt động', 'activities', 'compass', view === 'activities' || view === null),
       item('Nhiệm vụ hoạt động', 'tasks', 'document'),
-      item('Minh chứng bên ngoài', 'evidence', 'upload'));
+      item('Kê khai hoạt động bên ngoài', 'evidence', 'upload'));
   }
   const group = user.role === 'admin' ? 'Danh mục' : user.role === 'staff' ? 'Tổ chức hoạt động' : null;
   return {

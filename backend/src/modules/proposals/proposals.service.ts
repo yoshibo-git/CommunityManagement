@@ -21,7 +21,7 @@ export class ProposalIntakeDto {
 }
 
 const proposalSummary = {
-  id_de_xuat: true, ten_hoat_dong: true, trang_thai: true,
+  id_de_xuat: true, ten_hoat_dong: true, trang_thai: true, thoi_gian_du_kien: true,
   don_vi_ben_ngoai: { select: { ten_don_vi: true, loai_don_vi: true } },
   hoat_dong: { select: { id_hoat_dong: true } },
 } satisfies Prisma.de_xuat_hoat_dongSelect;
@@ -85,7 +85,7 @@ export class ProposalsService {
     if (user.role !== 'staff') throw new ForbiddenException();
     const row = await this.prisma.de_xuat_hoat_dong.findFirst({ where: { id_de_xuat: id, tep_ke_hoach: { not: null }, ...this.visibleTo(user) }, select: {
       ...proposalSummary, ben_lien_he: true, email_lien_he: true, so_dien_thoai: true, mo_ta: true, dia_diem: true,
-      thoi_gian_du_kien: true, tep_ke_hoach: true,
+      tep_ke_hoach: true,
     } });
     if (!row) throw new NotFoundException();
     const { tep_ke_hoach, ...details } = row;

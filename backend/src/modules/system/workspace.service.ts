@@ -1,7 +1,7 @@
 import { canFinalizeActivity, ctsvDepartmentCode, studentActivityScope } from '../activities/activity-scope';
 import { ForbiddenException, Injectable } from '@nestjs/common';
 import { activityImageUrl } from '../activities/activity-image';
-import { taskDeadline } from '../../common/task-deadline';
+import { activeAssignment, latestTaskRequest, taskTiming } from '../../common/task-deadline';
 import { PrismaService } from '../../prisma/prisma.service';
 import { lateRegistrationTestingEnabled } from '../../common/registration-deadline';
 import { isStudentRole, AuthService, Principal } from '../auth/auth.service';
@@ -71,7 +71,7 @@ export class WorkspaceService {
     const activities = await this.prisma.hoat_dong.findMany({
       where: {
         trang_thai: { notIn: ['draft', 'pending_approve'] },
-        chi_tiet_hoat_dong: { phan_cong_nhiem_vu: { some: { id_nguoi_dung: user.id } } },
+        chi_tiet_hoat_dong: { phan_cong_nhiem_vu: { some: { ...activeAssignment, id_nguoi_dung: user.id } } },
       },
       orderBy: [{ chi_tiet_hoat_dong: { thoi_gian_bat_dau: 'desc' } }, { id_hoat_dong: 'desc' }],
       select: {
@@ -79,10 +79,11 @@ export class WorkspaceService {
         chi_tiet_hoat_dong: { select: {
           thoi_gian_bat_dau: true, thoi_gian_ket_thuc: true, dia_diem: true,
           phan_cong_nhiem_vu: {
-            where: { id_nguoi_dung: user.id },
+            where: { ...activeAssignment, id_nguoi_dung: user.id },
             orderBy: { id_phan_cong: 'asc' },
             select: {
               id_phan_cong: true, ten_nhiem_vu: true, mo_ta_nhiem_vu: true, loai_nhiem_vu: true,
+              han_nop_minh_chung: true, yeu_cau_nhiem_vu: latestTaskRequest,
               trang_thai: true, thoi_gian_bat_dau: true, thoi_gian_ket_thuc: true,
             },
           },
@@ -98,7 +99,7 @@ export class WorkspaceService {
       tasks: detail?.phan_cong_nhiem_vu.map((task) => ({
         id: task.id_phan_cong, name: task.ten_nhiem_vu, description: task.mo_ta_nhiem_vu,
         type: task.loai_nhiem_vu, status: task.trang_thai,
-        deadlineAt: taskDeadline(detail, task.loai_nhiem_vu),
+        ...taskTiming(detail, trang_thai, task, user.id),
         startAt: task.thoi_gian_bat_dau, endAt: task.thoi_gian_ket_thuc,
       })) ?? [],
     }));
@@ -173,8 +174,9 @@ export class WorkspaceService {
           thoi_gian_bat_dau: true, thoi_gian_ket_thuc: true, dia_diem: true, ghi_chu_dia_diem: true, yeu_cau_check_out: true,
           vi_do: true, kinh_do: true,
           phien_diem_danh: { select: { id_phien_diem_danh: true, loai_diem_danh: true, trang_thai: true, thoi_gian_bat_dau: true, thoi_gian_ket_thuc: true, ban_kinh_cho_phep: true } },
-          phan_cong_nhiem_vu: { where: { OR: [{ id_nguoi_dung: user.id }, ...(user.role === 'staff' ? [{ chi_tiet_hoat_dong: { hoat_dong: { id_nguoi_tao: user.id } } }] : [])] }, select: {
+          phan_cong_nhiem_vu: { where: { OR: [{ ...activeAssignment, id_nguoi_dung: user.id }, ...(user.role === 'staff' ? [{ chi_tiet_hoat_dong: { hoat_dong: { id_nguoi_tao: user.id } } }] : [])] }, select: {
             id_phan_cong: true, id_nguoi_dung: true, ten_nhiem_vu: true, mo_ta_nhiem_vu: true, loai_nhiem_vu: true, trang_thai: true,
+            han_nop_minh_chung: true, yeu_cau_nhiem_vu: latestTaskRequest,
             thoi_gian_bat_dau: true, thoi_gian_ket_thuc: true, nguoi_dung: { select: { ho_ten: true, ten_dang_nhap: true } },
           } },
         } },
@@ -232,13 +234,13 @@ export class WorkspaceService {
           id: task.id_phan_cong, name: task.ten_nhiem_vu, type: task.loai_nhiem_vu, assignee: task.nguoi_dung.ho_ten,
           ...(user.role === 'staff' && row.id_nguoi_tao === user.id && { assigneeCode: task.nguoi_dung.ten_dang_nhap }),
           status: task.trang_thai, mine: task.id_nguoi_dung === user.id,
-          deadlineAt: taskDeadline(row.chi_tiet_hoat_dong!, task.loai_nhiem_vu),
+          ...taskTiming(row.chi_tiet_hoat_dong!, row.trang_thai, task, user.id, user.role === 'staff' && row.id_nguoi_tao === user.id),
           description: task.mo_ta_nhiem_vu, startAt: task.thoi_gian_bat_dau?.toISOString() ?? null, endAt: task.thoi_gian_ket_thuc?.toISOString() ?? null,
         })) ?? [],
         tasks: ['draft', 'pending_approve'].includes(row.trang_thai) ? [] : row.chi_tiet_hoat_dong?.phan_cong_nhiem_vu.filter((task) => task.id_nguoi_dung === user.id).map((task) => ({
           id: task.id_phan_cong, name: task.ten_nhiem_vu, status: task.trang_thai,
           description: task.mo_ta_nhiem_vu, type: task.loai_nhiem_vu,
-          deadlineAt: taskDeadline(row.chi_tiet_hoat_dong!, task.loai_nhiem_vu),
+          ...taskTiming(row.chi_tiet_hoat_dong!, row.trang_thai, task, user.id),
           startAt: task.thoi_gian_bat_dau?.toISOString() ?? null, endAt: task.thoi_gian_ket_thuc?.toISOString() ?? null,
         })) ?? [],
       })),

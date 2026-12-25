@@ -17,7 +17,8 @@ function notificationHref(item: WorkspaceData['notifications'][number], role: Wo
     if (isOfficerRole(role)) return `/system?review=${item.reviewId}`;
     if (role === 'staff') return `/system?review=${item.reviewId}`;
   }
-  if (item.type === 'NOTI-03' && item.activityId) {
+  if (item.type === 'TASK_REQUEST' && role === 'staff') return '/system?view=tasks';
+  if (['NOTI-03', 'TASK_ASSIGNED', 'TASK_DECIDED'].includes(item.type ?? '') && item.activityId) {
     if (isOfficerRole(role)) return `${officerWorkspaceUrl}&section=tasks&tab=mine&taskActivity=${item.activityId}`;
     if (role === 'staff' || isStudentRole(role)) return `/system?view=tasks&taskActivity=${item.activityId}`;
   }

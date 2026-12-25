@@ -21,6 +21,13 @@ function fixture() {
       },
       update: async ({ data }) => { state.status = data.trang_thai; },
     },
+    phan_cong_nhiem_vu: { findFirst: async ({ where }) => {
+      assert.equal(where.id_chi_tiet_hoat_dong, 41);
+      assert.equal(where.trang_thai.not, 'completed');
+      assert.equal(where.OR[0].yeu_cau_nhiem_vu.some.trang_thai, 'pending');
+      assert.equal(where.OR[1].yeu_cau_nhiem_vu.some.loai, 'extension');
+      return state.blocked ? { id_phan_cong: 1 } : null;
+    } },
     phien_diem_danh: {
       findFirst: async ({ where }) => {
         assert.equal(where.id_chi_tiet_hoat_dong, 41);
@@ -71,6 +78,10 @@ test('open and scheduled checkouts block finalization; retries do not duplicate 
     await assert.rejects(service.finalize(owner, 4), { status: 409 });
   }
   state.until = new Date(Date.now() - 1000);
+  state.blocked = true;
+  await assert.rejects(service.finalize(owner, 4), /Chưa thể chốt điểm/);
+  assert.deepEqual(state.results, []);
+  state.blocked = false;
   await service.finalize(owner, 4);
   await service.finalize(owner, 4);
   assert.deepEqual(state.results, [['completed', [1]], ['missed', [2]]]);
@@ -81,6 +92,7 @@ test('scheduler rechecks Vietnam midnight D+2 even without checkout', async t =>
   const { state, service } = fixture();
   t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-17T16:59:59.999Z') });
   state.end = new Date('2026-12-16T16:59:59.999Z');
+  state.blocked = true;
   await service.updateDueActivityStatuses();
   assert.equal(state.status, 'pending_completed');
   t.mock.timers.tick(1);

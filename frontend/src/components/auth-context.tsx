@@ -17,30 +17,35 @@ const AuthContext = createContext<{ user: User | null; status: 'loading' | 'read
 
 export function AuthProvider({ children, initialUser }: { children: React.ReactNode; initialUser: User | null }) {
   const [user, setUser] = useState(initialUser);
+  const [signedOut, setSignedOut] = useState(false);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('ready');
   const pathname = usePathname();
   const protectedPage = pathname === '/system' || pathname.startsWith('/system/');
   const router = useRouter();
   const reload = useCallback(async () => {
     const current = await readSession();
+    setSignedOut(false);
     setUser(current);
     setStatus('ready');
     return current;
   }, []);
   useEffect(() => {
-    if (!protectedPage) return;
+    if (!protectedPage || signedOut) return;
     let active = true;
     void readSession().then((value) => { if (active) { setUser(value); setStatus('ready'); } }).catch(() => { if (active) setStatus('error'); });
     return () => { active = false; };
-  }, [pathname, protectedPage]);
+  }, [pathname, protectedPage, signedOut]);
   async function logout() {
     const response = await fetch('/api/backend/auth/logout', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
     if (!response.ok) throw new Error('Không thể đăng xuất. Vui lòng thử lại.');
+    setSignedOut(true);
     setUser(null);
     setStatus('ready');
     router.replace('/login');
     router.refresh();
   }
+  // Do not remount protected content in the public layout while the login page loads.
+  if (signedOut && protectedPage) return <main role="status">Đang chuyển đến trang đăng nhập…</main>;
   return <AuthContext.Provider value={{ user, status: protectedPage ? status : 'ready', reload, logout }}>{children}</AuthContext.Provider>;
 }
 

@@ -1,6 +1,7 @@
 'use client';
 
 import { DialogCloseButton } from './dialog-close-button';
+import { SpreadsheetPreview } from './activity-document-field';
 import styles from './workspace.module.css';
 
 import Link from 'next/link';
@@ -35,18 +36,17 @@ function ReviewSubmission({ attempt, sentAt }: { attempt: number; sentAt: string
 }
 
 function ReviewDocument({ label, name, url }: { label: string; name: string | null; url: string }) {
-  const canPreview = !!name && /\.pdf$/i.test(name);
+  const previewLabel = `Xem ${label.toLowerCase()}`;
   return <li className="review-attachment">
     <Icon name="document" />
     <div className="review-attachment-name">
       <h3>{label}</h3>
       {!name && <p className="field-hint">Chưa đính kèm</p>}
-      {name && !canPreview}
     </div>
     {name && <div className="review-attachment-actions">
-      {canPreview ? <a className="button button-outline" href={`${url}?preview=1`} target="_blank" rel="noreferrer"
-        aria-label={`Xem ${label.toLowerCase()}`} title="Xem"><Icon name="eye" /></a>
-        : <button className="button button-outline" type="button" aria-label={`Xem ${label.toLowerCase()}`} disabled><Icon name="eye" /></button>}
+      {/\.pdf$/i.test(name) ? <a className="button button-outline" href={`${url}?preview=1`} target="_blank" rel="noreferrer"
+        aria-label={previewLabel} title="Xem"><Icon name="eye" /></a>
+        : <SpreadsheetPreview key={url} label={previewLabel} name={name} preview={url} />}
       <a className="button button-outline" href={url} download={name}
         aria-label={`Tải xuống ${label.toLowerCase()}`} title="Tải xuống"><Icon name="download" /></a>
     </div>}
@@ -113,6 +113,7 @@ export function ActivityReviews({ reviewId, officer, historyOnly = false, tab, e
       }
       const { thoi_gian_xu_ly } = await response.json() as Pick<Detail, 'thoi_gian_xu_ly'>;
       if (decision === 'rejected') rejectionDialog.current?.close();
+      else toast('success', 'Đã duyệt hồ sơ.');
       setItem({ ...item, trang_thai: decision, thoi_gian_xu_ly, ly_do_tu_choi: decision === 'rejected' ? reason.trim() : null });
     } catch { toast('error', 'Không thể xử lý hồ sơ. Hãy tải lại và kiểm tra trạng thái.', modal); }
     finally { setSaving(false); }
@@ -143,8 +144,8 @@ export function ActivityReviews({ reviewId, officer, historyOnly = false, tab, e
     {(item.trang_thai === 'approved' || item.trang_thai === 'rejected') && item.thoi_gian_xu_ly && <> · <time dateTime={item.thoi_gian_xu_ly}>{date.format(new Date(item.thoi_gian_xu_ly))}</time></>}
   </button>;
   return <div className={embedded ? 'activity-reviews' : 'container system-workspace activity-reviews'}>
-    {!embedded && <div className={reviewId === null ? 'workspace-heading' : 'workspace-heading review-detail-heading'}><h1>{reviewId === null && officer ? 'Hoạt động' : 'Xét duyệt hoạt động'}</h1>
-      {reviewId === null && !officer && <Link className="button button-outline" href="/system?view=activities">Quản lý hoạt động</Link>}
+    {!embedded && reviewId === null && <div className="workspace-heading"><h1>{officer ? 'Hoạt động' : 'Xét duyệt hoạt động'}</h1>
+      {!officer && <Link className="button button-outline" href="/system?view=activities">Quản lý hoạt động</Link>}
     </div>}
     {error && <p className="form-error" role="alert">{error}</p>}
     {reviewId === null ? <>
@@ -200,11 +201,7 @@ export function ActivityReviews({ reviewId, officer, historyOnly = false, tab, e
         officer && tab === 'publication' ? 'Chưa có hồ sơ chờ xét duyệt.' : 'Chưa có hồ sơ xét duyệt.'}</p></div>
         : !error && <p role="status">Đang tải hồ sơ…</p>}
     </> : <>
-      {item ? <section className="review-detail review-workbench">
-        {!officer && <div className="activity-detail-section-heading">
-          <h2>{item.name}</h2>{item.external && <p className="field-hint">Hoạt động bên ngoài</p>}
-          {attemptTrigger}
-        </div>}
+      {item ? <section className="review-detail">
         <dialog ref={attemptsDialog} className="surface face-guide review-attempt-dialog" aria-labelledby="review-attempt-dialog-title"
           onClose={() => setAttemptsOpen(false)}>
           <h2 id="review-attempt-dialog-title">{titleWithDates(item.name, item.detail.thoi_gian_bat_dau, item.detail.thoi_gian_ket_thuc)}</h2>
@@ -217,12 +214,10 @@ export function ActivityReviews({ reviewId, officer, historyOnly = false, tab, e
             </li>)}</ul> : <p>Chưa có hồ sơ xét duyệt.</p> : <p role="status">Đang tải lịch sử xét duyệt…</p>}
         </dialog>
         <div className="review-content-grid">
-        <section className={`review-overview ${officer ? styles.detailPanel : 'surface'}`}>
-        {officer ? <>
+        <section className={`review-overview ${styles.detailPanel}`}>
           <div className={`${styles.detailHeading} ${styles.reviewHeading}`}><h2>Nội dung hồ sơ</h2>{attemptTrigger}</div>
           <h3 className={styles.activityName}>{item.name}</h3>
           {item.external && <p className="field-hint">Hoạt động bên ngoài</p>}
-        </> : <h3>Nội dung hồ sơ</h3>}
         {item.description && <p className="review-description">{item.description}</p>}
         <dl className="activity-facts review-facts">
           <div><dt>Phạm vi</dt><dd>{item.audience || labels[item.scope]}</dd></div>
@@ -232,24 +227,22 @@ export function ActivityReviews({ reviewId, officer, historyOnly = false, tab, e
           <div><dt>Điểm hoạt động</dt><dd>{item.points}</dd></div>
           <div><dt>Giới hạn đăng ký</dt><dd>{item.capacity ?? 'Không giới hạn'}</dd></div>
         </dl>
-        {item.ly_do_tu_choi && <div className={officer ? styles.rejectionReason : 'review-decision'}>
+        {item.ly_do_tu_choi && <div className={styles.rejectionReason}>
           <h3>Lý do từ chối</h3>
           <p className="review-description">{item.ly_do_tu_choi}</p>
         </div>}
         </section>
         <aside className="review-support">
-        <section className={`review-document-panel ${officer ? styles.detailPanel : 'surface'}`}>
-        <h3 className={officer ? styles.reviewHeading : undefined}>Tài liệu đính kèm</h3>
+        <section className={`review-document-panel ${styles.detailPanel}`}>
+        <h3 className={styles.reviewHeading}>Tài liệu đính kèm</h3>
         <ul className="review-documents" aria-label="Tệp đính kèm">
           <ReviewDocument label="Kế hoạch hoạt động" name={item.planName} url={`${endpoint}/${reviewId}/documents/plan`} />
           <ReviewDocument label="Công văn" name={item.letterName} url={`${endpoint}/${reviewId}/documents/letter`} />
         </ul>
-        </section>
-        {officer && !historyOnly && item.trang_thai === 'pending' && <div className="review-decision">
-          <h3 className={styles.reviewHeading}>Quyết định xét duyệt</h3>
-          <div className="activity-card-actions">
-            <button className="button button-primary" type="button" disabled={saving} onClick={() => void decide('approved')}>Duyệt</button>
-            <button className="button button-outline" type="button" aria-haspopup="dialog" disabled={saving} onClick={() => {
+        {officer && !historyOnly && item.trang_thai === 'pending' && <>
+          <div className={styles.reviewDecisions}>
+            <button className="button" type="button" disabled={saving} onClick={() => void decide('approved')}>Duyệt</button>
+            <button className="button" type="button" aria-haspopup="dialog" disabled={saving} onClick={() => {
               setReason('');
               setRejectionError('');
               rejectionDialog.current?.showModal();
@@ -270,7 +263,8 @@ export function ActivityReviews({ reviewId, officer, historyOnly = false, tab, e
               </div>
             </form>
           </dialog>
-        </div>}
+        </>}
+        </section>
         {!officer && item.activityStatus === 'draft' && <Link href={`/system?view=activities&editor=${item.id_hoat_dong}`}>Mở hoạt động</Link>}
         </aside>
         </div>

@@ -49,7 +49,15 @@
 }
 .directory :global(.department-grid) > :global(.face-guide-actions) button { grid-column:-2/-1; width:100% }
 .directory dialog { padding:clamp(18px,3cqi,32px) }
-.directory dialog > h2 { margin-bottom:20px; padding-right:40px; font-size:1.25rem }
+.directory dialog > h2 { margin-bottom:20px; font-size:1.25rem }
+.directory dialog > h2:has(+ :global(.dialog-close-button)) {
+  margin:0; padding:0; border:0;
+}
+.directory dialog > :global(.dialog-close-button) { align-self:center }
+.directory dialog:has(> :global(.dialog-close-button)) { padding-top:calc(clamp(18px,3cqi,32px) - 8px) }
+.directory dialog:has(> :global(.dialog-close-button))::before {
+  content:''; grid-area:2 / 1 / 3 / -1; margin-top:10px; border-top:1px solid var(--line);
+}
 @container (max-width:1000px) {
   .directory :global(.account-create-grid) { grid-template-columns:minmax(0,1fr) }
   .directory :global(.accounts-toolbar) { grid-template-columns:repeat(2,minmax(0,1fr)) }

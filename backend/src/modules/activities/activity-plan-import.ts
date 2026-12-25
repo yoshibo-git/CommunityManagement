@@ -94,8 +94,12 @@ export function readActivityPlanFields(sheets: ReturnType<typeof readActivitySpr
   const entries = tasks.rows.slice(4);
   if (tasks.rowCount > 104) throw invalid('Tệp kế hoạch chỉ được có tối đa 100 dòng nhiệm vụ.');
   const leaderNames = ['trưởng btc', 'chủ toạ', 'chủ tọa'];
-  if (!leaderNames.includes(key(entries[0]?.[0] ?? ''))) throw invalid('Dòng nhiệm vụ đầu tiên bắt buộc là Chủ toạ.');
-  const assignments = entries.flatMap(([role, name, username, description], index) => {
+  // The template pre-fills only the first role, even without an assignment.
+  const hasLeader = leaderNames.includes(key(entries[0]?.[0] ?? ''));
+  const hasAssignments = entries.some((row, index) =>
+    (index === 0 && hasLeader ? row.slice(1, 4) : row.slice(0, 4)).some(Boolean));
+  if (hasAssignments && !hasLeader) throw invalid('Dòng nhiệm vụ đầu tiên bắt buộc là Chủ toạ.');
+  const assignments = (hasAssignments ? entries : []).flatMap(([role, name, username, description], index) => {
     if (![role, name, username, description].some(Boolean)) return [];
     const roleName = key(role || '');
     if ((index > 0 && !['thành viên', 'hậu cần'].includes(roleName)) || !name || name.length > 255 ||

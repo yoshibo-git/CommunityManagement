@@ -18,15 +18,16 @@ const types = ['check_in', 'check_out'] as const;
 type SessionType = (typeof types)[number];
 const labels = { check_in: 'Check-in', check_out: 'Check-out' };
 
-export function AttendanceSessionFields({ type, session, disabled, onChange }: {
+export function AttendanceSessionFields({ type, session, disabled, onChange, activityDate, optional = false }: {
+  activityDate: string | null; optional?: boolean;
   type: SessionType; session?: SystemActivity['sessions'][number]; disabled?: boolean; onChange?: () => void;
 }) {
   return <fieldset className={`attendance-session-fields ${styles.draftSession}`} disabled={disabled}>
     <legend>{labels[type]}</legend>
-    <DateTimeField label="Bắt đầu" name={type + '-start'} defaultValue={session?.startAt} required onChange={onChange} />
-    <DateTimeField label="Kết thúc" name={type + '-end'} defaultValue={session?.endAt} required onChange={onChange} />
+    <DateTimeField activityDate={activityDate} label="Bắt đầu" name={type + '-start'} defaultValue={session?.startAt} required={!optional} onChange={onChange} />
+    <DateTimeField activityDate={activityDate} label="Kết thúc" name={type + '-end'} defaultValue={session?.endAt} required={!optional} onChange={onChange} />
     <label className="field attendance-radius">Bán kính GPS (m)
-      <input type="number" name={type + '-radius'} min="30" max="1000" defaultValue={session?.radius ?? 100} required onChange={onChange} />
+      <input type="number" name={type + '-radius'} min="30" max="1000" defaultValue={session?.radius ?? 100} required={!optional} onChange={onChange} />
     </label>
   </fieldset>;
 }
@@ -92,6 +93,7 @@ export function AttendanceConfiguration({ activity, serverTime }: { activity: Sy
   const snapshot = Date.parse(serverTime);
   const now = Math.max(snapshot, clock ?? snapshot);
   const activityEnd = Date.parse(activity.endAt ?? '');
+  const sessionDay = (item: SessionType) => item === 'check_in' ? activity.startAt : activity.endAt;
   const checkoutDeadline = activityEnd + 60 * 60 * 1000;
   const unconfiguredCheckout = awaitingReview && type === 'check_out' && !session;
   const checkoutExpired = unconfiguredCheckout && now >= checkoutDeadline;
@@ -168,7 +170,7 @@ export function AttendanceConfiguration({ activity, serverTime }: { activity: Sy
     const startAt = String(form?.get('startAt') ?? '');
     const endAt = String(form?.get('endAt') ?? '');
     if (form && (!Number.isFinite(Date.parse(startAt)) || !Number.isFinite(Date.parse(endAt)))) {
-      toast('error', 'Chọn đủ ngày, giờ và phút theo bước 5 phút.');
+      toast('error', 'Chọn đủ giờ và phút theo bước 5 phút.');
       return;
     }
     if (form && type === 'check_out' && Date.parse(endAt) > checkoutDeadline) {
@@ -269,7 +271,7 @@ export function AttendanceConfiguration({ activity, serverTime }: { activity: Sy
       {draftSessions.map(({ type: item, saved }) => {
         const editable = canEditDraft(saved);
         return <AttendanceSessionFields key={`${item}:${saved?.revision ?? ''}`} type={item}
-          session={saved} disabled={!editable || pending || refreshing} />;
+          activityDate={sessionDay(item)} session={saved} disabled={!editable || pending || refreshing} />;
       })}
       <div className="face-guide-actions full-width">
         <button type="submit" className="button button-primary"
@@ -291,8 +293,8 @@ export function AttendanceConfiguration({ activity, serverTime }: { activity: Sy
       </div>
       <form key={`${type}:${session?.revision ?? ''}`} onSubmit={(event) => { event.preventDefault(); void submit(new FormData(event.currentTarget)); }}>
         <fieldset className={styles.fields} disabled={!canEdit || pending || refreshing} aria-label={sessionLabel}>
-          <DateTimeField label="Bắt đầu" name="startAt" defaultValue={session?.startAt} required />
-          <DateTimeField label="Kết thúc" name="endAt" defaultValue={session?.endAt} required />
+          <DateTimeField activityDate={sessionDay(type)} label="Bắt đầu" name="startAt" defaultValue={session?.startAt} required />
+          <DateTimeField activityDate={sessionDay(type)} label="Kết thúc" name="endAt" defaultValue={session?.endAt} required />
           <label className={styles.radius}>
             <span><Icon name="location" />Bán kính GPS (m)</span>
             <input type="number" name="radius" min="30" max="1000" defaultValue={session?.radius ?? 100} required />

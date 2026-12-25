@@ -5,7 +5,6 @@ import { Icon } from './icon';
 import { activitiesUrl } from '@/lib/officer-activities';
 import { isOfficerRole, isStudentRole, type SystemActivity } from '@/lib/workspace';
 import Link from 'next/link';
-import { useToast } from './toast';
 import { useAuth } from './auth-context';
 import styles from '../features/public-portal/public-portal.module.css';
 import { ActivityCard } from './activity-card';
@@ -126,50 +125,6 @@ function NewsFeed() {
   </div>;
 }
 
-function JoinActivity({ id, titleId, registered, refresh }: {
-  id: number; titleId: string; registered: boolean; refresh: () => void;
-}) {
-  const toast = useToast();
-  const [pending, setPending] = useState(false);
-  const [joined, setJoined] = useState(false);
-  const [closed, setClosed] = useState(false);
-
-  async function join() {
-    if (pending || registered || joined || closed) return;
-    setPending(true);
-    try {
-      const response = await fetch(`/api/backend/activities/${id}/register`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
-      });
-      const result = await response.json();
-      if (response.ok) {
-        if (!Number.isSafeInteger(result.id) || result.id <= 0) throw new Error('Unconfirmed registration');
-        setJoined(true);
-        toast('success', 'Đăng ký hoạt động thành công.');
-        refresh();
-        return;
-      }
-      if (result.code === 'DUPLICATE') setJoined(true);
-      if (result.code === 'DEADLINE_PASSED' || result.code === 'STATE_CONFLICT') setClosed(true);
-      const message = result.code === 'CAPACITY_FULL' ? 'Hoạt động đã hết chỗ đăng ký.'
-        : response.status === 404 ? 'Bạn không thuộc đối tượng tham gia.'
-        : response.status === 403 ? 'Bạn không đủ điều kiện đăng ký hoạt động này.'
-        : typeof result.message === 'string' ? result.message : 'Không thể đăng ký hoạt động.';
-      toast('error', message);
-      if (response.status === 409 || response.status === 404) refresh();
-    } catch {
-      toast('error', 'Không thể xác nhận kết quả. Vui lòng kiểm tra lại đăng ký của bạn.');
-    } finally {
-      setPending(false);
-    }
-  }
-
-  return <button type="button" className="button button-primary" aria-describedby={titleId}
-    disabled={pending || registered || joined || closed} onClick={join}>
-    {registered || joined ? 'Đã đăng ký' : closed ? 'Đã đóng đăng ký' : pending ? 'Đang đăng ký…' : 'Tham gia ngay'}
-  </button>;
-}
-
 function PublicActivities({ guest, viewerId, summaries }: Access) {
   const { user, status: sessionStatus } = useAuth();
   const [attempt, setAttempt] = useState(0);
@@ -202,8 +157,6 @@ function PublicActivities({ guest, viewerId, summaries }: Access) {
     }}>Thử lại</button>
   </div>;
   if (!items) return <p className="public-feed-state" role="status">Đang tải hoạt động…</p>;
-  const student = sessionStatus === 'ready' && user && user.id === viewerId &&
-    isStudentRole(user.role) && user.type === 'student';
   const cards = items.map(item => {
     const summary = sessionStatus === 'ready' && user && user.id === viewerId
       ? summaries?.find(row => row.id === item.id && row.status === item.status &&
@@ -218,19 +171,16 @@ function PublicActivities({ guest, viewerId, summaries }: Access) {
 
     const open = validSchedule && !ended && item.status === 'published';
     const login = sessionStatus === 'ready' && guest && !user && open && !full;
-    const canJoin = student && !summary?.assigned && validSchedule && !ended &&
-      (open || (summary?.late && Date.parse(summary.endAt ?? '') === end));
     const workspace = user && isOfficerRole(user.role) ? activitiesUrl : '/system?view=activities';
-    const detail = user && isStudentRole(user.role) ? undefined
-      : guest && !user ? '/login' : `${workspace}&activity=${item.id}&from=home`;
+    const detail = guest && !user ? '/login' : `${workspace}&activity=${item.id}&from=home`;
     const titleId = `public-activity-${item.id}`;
     return <ActivityCard key={item.id} item={item} titleId={titleId} detail={detail} description={summary?.description}
-      status={item.status === 'published' && (ended || full)
+      status={user && isStudentRole(user.role) && summary?.registered
+        ? <span className="status-label" data-status="registered">Đã đăng ký</span>
+        : item.status === 'published' && (ended || full)
         ? <span className="status-label activity-status-label">{ended ? 'Đã kết thúc' : 'Đã đủ số lượng'}</span>
         : item.status && <ActivityStatusLabel status={item.status} />}>
-      {login ? <Link className="button button-primary" aria-describedby={titleId} prefetch={false} href="/login">Tham gia ngay</Link>
-        : canJoin ? <JoinActivity key={viewerId} id={item.id} titleId={titleId} registered={!!summary?.registered}
-          refresh={() => setAttempt(value => value + 1)} /> : null}
+      {login && <Link className="button button-primary" aria-describedby={titleId} prefetch={false} href="/login">Tham gia ngay</Link>}
     </ActivityCard>;
   });
   return cards.length ? <div className={`${styles.grid} ${styles.activities}`} role="region" aria-label="Danh sách hoạt động cộng đồng">

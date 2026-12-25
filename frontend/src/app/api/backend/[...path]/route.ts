@@ -59,7 +59,7 @@ async function forward(request: NextRequest, context: { params: Promise<{ path: 
     (request.method === 'POST' && /^activities\/reviews\/[1-9]\d*\/decision$/.test(path));
   const activityRecords = request.method === 'GET' && /^activities\/[1-9]\d*\/(?:attendance-review|registrations)$/.test(path);
   const attendanceQr = request.method === 'GET' && /^attendance-sessions\/[1-9]\d*\/qr$/.test(path);
-  const activityAction = request.method === 'POST' && /^activities\/[1-9]\d*\/(?:register|unregister|withdraw-review|cancel|end-early|incident|resume|close-incident|finalize|attendance-sessions(?:\/(?:cancel|draft)|\/[1-9]\d*\/open)?|tasks\/[1-9]\d*\/complete)$/.test(path);
+  const activityAction = request.method === 'POST' && /^activities\/[1-9]\d*\/(?:register|unregister|withdraw-review|cancel|end-early|incident|resume|close-incident|finalize|attendance-sessions(?:\/(?:cancel|draft)|\/[1-9]\d*\/open)?|tasks\/[1-9]\d*\/(?:accept|complete|requests(?:\/[1-9]\d*\/decision)?))$/.test(path);
   const testAttendance = process.env.NODE_ENV === 'development' && request.method === 'POST' &&
     /^activities\/[1-9]\d*\/attendance-test\/(face|gps)$/.test(path);
   const studentAttendance = request.method === 'POST' && /^activities\/[1-9]\d*\/attendance\/(prepare|face|gps|confirm)$/.test(path);

@@ -98,7 +98,7 @@ function evidenceKey(item: Evidence) {
 }
 
 const reminderIcons = ['location', 'document', 'upload', 'calendar'] as const;
-const destinations = ['Hoạt động đã đăng ký', 'Nhiệm vụ hoạt động', 'Minh chứng bên ngoài', 'Hoạt động đã đăng ký'];
+const destinations = ['điểm danh', 'Nhiệm vụ hoạt động', 'Kê khai hoạt động bên ngoài', 'chi tiết hoạt động'];
 type Reminder = { key: string; priority: 0 | 1 | 2 | 3; time: number; title: string; detail: string; href: string };
 
 export function StudentSummary({ activities, evidence, now: serverTime, student, earnedPoints }: Pick<WorkspaceData, 'activities' | 'evidence'> & {
@@ -143,7 +143,7 @@ export function StudentSummary({ activities, evidence, now: serverTime, student,
       now < Date.parse(s.endAt) && (activity.status !== 'pending_completed' || s.type === 'check_out'));
     if (session) reminders.push({ key: 'session-' + session.id, priority: 0, time: Date.parse(session.endAt), title: activity.name,
       detail: (session.type === 'check_out' ? 'Check-out' : 'Check-in') + ' đến ' + displayDate(session.endAt),
-      href: registeredUrl });
+      href: `${registeredUrl}&activity=${activity.id}#activity-attendance` });
   }
   const seen = new Set<string>();
   for (const item of [...evidence].sort((a,b) => b.id - a.id)) {
@@ -158,7 +158,7 @@ export function StudentSummary({ activities, evidence, now: serverTime, student,
     const closing = canRegisterByDeadline(activity, now) && deadline <= now + day;
     reminders.push({ key: 'upcoming-' + activity.id, priority: 3, time: closing ? deadline : Date.parse(activity.startAt!),
       title: activity.name, detail: closing ? 'Có thể hủy trước ' + displayDate(new Date(deadline).toISOString()) : 'Bắt đầu ' + displayDate(activity.startAt),
-      href: registeredUrl });
+      href: `${registeredUrl}&activity=${activity.id}` });
   }
   reminders.sort((a,b) => a.priority - b.priority || a.time - b.time);
   return <div className={styles.studentSummary}>
@@ -178,8 +178,8 @@ export function StudentSummary({ activities, evidence, now: serverTime, student,
           ['Chờ xác nhận', waiting, 'yellow'], ['Quá hạn', overdue, 'red'],
         ]} />
       </dd></div>
-      <div><dt><Link href="/system?view=evidence">Minh chứng bên ngoài</Link></dt><dd>{evidence.length} <small>hồ sơ</small>
-        <StatusBar label="Minh chứng bên ngoài" segments={[
+      <div><dt><Link href="/system?view=evidence">Kê khai hoạt động bên ngoài</Link></dt><dd>{evidence.length} <small>hồ sơ</small>
+        <StatusBar label="Kê khai hoạt động bên ngoài" segments={[
           ['Đã duyệt', approved.length, 'green'],
           ['Chờ xác nhận', evidence.filter(e => e.status === 'pending').length, 'yellow'],
           ['Từ chối', evidence.filter(e => e.status === 'rejected').length, 'red'],

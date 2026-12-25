@@ -7,7 +7,9 @@ const localDate = (at: number) => new Date(at + 7 * 3600000).toISOString().slice
 
 async function fillSchedule(field: Locator, timestamp: number) {
   const value = localDate(timestamp);
-  await field.getByLabel('Ngày').fill(value.slice(0, 10));
+  const date = field.getByLabel('Ngày');
+  if (await date.isEditable()) await date.fill(value.slice(0, 10));
+  else await expect(date).toHaveValue(value.slice(0, 10).split('-').reverse().join('/'));
   await field.getByLabel('Giờ').selectOption(value.slice(11, 13));
   await field.getByLabel('Phút').selectOption(value.slice(14, 16));
 }
@@ -64,11 +66,13 @@ test('staff submits a plan and the reviewer opens its exact attempt from the not
   }] } }));
   await login(page, 'staff');
   const principal = await (await page.request.get('/api/backend/auth/session')).json() as { id: number };
-  await page.evaluate((actorId) => {
+  const candidates = await (await page.request.get('/api/backend/activities/assignees?search=facultyA')).json();
+  const member = candidates.find((person: { ten_dang_nhap: string }) => person.ten_dang_nhap === 'facultyA');
+  await page.evaluate(({ actorId, memberId }) => {
     localStorage.setItem(`cm:assignment-draft:${actorId}:new`, JSON.stringify({
-      v: 1, assignments: [{ key: 'member', userId: String(actorId), name: 'Chuẩn bị hậu cần', description: '', type: 'member' }],
+      v: 1, assignments: [{ key: 'member', userId: String(memberId), name: 'Chuẩn bị hậu cần', description: '', type: 'member' }],
     }));
-  }, principal.id);
+  }, { actorId: principal.id, memberId: member.id_nguoi_dung });
   await page.goto('/system?view=activities&editor=new');
   const submit = page.getByRole('button', { name: 'Gửi xét duyệt', exact: true });
   const submitConfirmation = page.getByRole('dialog', { name: 'Xác nhận gửi xét duyệt' });
@@ -115,7 +119,7 @@ test('staff submits a plan and the reviewer opens its exact attempt from the not
   });
   await page.getByRole('button', { name: 'Lịch và địa điểm', exact: true }).click();
   const dayOffset = 9 + parseInt(name.split(' ').at(-1)!.slice(0, 8), 16) % 1000;
-  const start = Math.ceil(Date.now() / 300000) * 300000 + dayOffset * 86400000;
+  const start = Math.floor(Date.now() / 86400000) * 86400000 + dayOffset * 86400000 + 3600000;
   const end = start + 2 * 86400000 + 3600000;
   await fillSchedule(page.getByRole('group', { name: 'Bắt đầu', exact: true }), start);
   await fillSchedule(page.getByRole('group', { name: 'Kết thúc', exact: true }), end);
@@ -132,6 +136,8 @@ test('staff submits a plan and the reviewer opens its exact attempt from the not
   await page.getByRole('button', { name: 'Điểm danh', exact: true }).click();
   for (const [label, from, to] of [['Check-in', start, start + 300000], ['Check-out', end, end + 300000]] as const) {
     const session = page.getByRole('group', { name: label, exact: true });
+    await expect(session.locator('input[type=date]')).toHaveCount(0);
+    await expect(session.locator('input[readonly]')).toHaveCount(2);
     await fillSchedule(session.getByRole('group', { name: 'Bắt đầu' }), from);
     await fillSchedule(session.getByRole('group', { name: 'Kết thúc' }), to);
   }
@@ -147,7 +153,7 @@ test('staff submits a plan and the reviewer opens its exact attempt from the not
   const { id, reviewId } = await (await created).json() as { id: number; reviewId: number };
   const staffDetail = `/system?view=activities&activity=${id}`;
   await expect(page).toHaveURL(staffDetail);
-  await expect(page.getByRole('button', { name: 'Công bố', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Công bố', exact: true })).toHaveCount(0);
   await expect(page.getByRole('cell', { name: 'Chuẩn bị hậu cần', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Đánh dấu hoàn thành' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Điểm danh', exact: true }).click();
@@ -157,7 +163,7 @@ test('staff submits a plan and the reviewer opens its exact attempt from the not
   await expect(page.getByRole('button', { name: 'Lưu', exact: true })).toBeEnabled();
   const staffCard = page.locator('main article').filter({ has: page.getByRole('heading', { name, exact: true }) });
   await page.goto('/system?view=activities');
-  await expect(staffCard.getByRole('button', { name: 'Công bố', exact: true })).toBeDisabled();
+  await expect(staffCard.locator('footer :is(button, a)')).toHaveCount(0);
   await staffCard.getByRole('link', { name, exact: true }).click();
   const reviewUrl = `/system?review=${reviewId}`;
   const officer = await browser.newContext({ baseURL: new URL(page.url()).origin });
@@ -255,13 +261,13 @@ test('staff submits a plan and the reviewer opens its exact attempt from the not
     await expect(dateFilter).toBeVisible();
     await page.reload();
     await expect(page.getByText('Bổ sung kế hoạch tổ chức')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Công bố', exact: true })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Công bố', exact: true })).toHaveCount(0);
     await page.getByRole('button', { name: /^Thông báo:/ }).click();
     await expect(page.locator('.notification-panel li').filter({ hasText: name })
       .getByRole('link', { name: 'Hồ sơ hoạt động bị từ chối' })).toHaveAttribute('href', staffDetail);
     await page.keyboard.press('Escape');
     await page.goto('/system?view=activities');
-    await expect(staffCard.getByRole('button', { name: 'Công bố', exact: true })).toBeDisabled();
+    await expect(staffCard.locator('footer :is(button, a)')).toHaveCount(0);
     await staffCard.getByRole('link', { name, exact: true }).click();
     await page.getByRole('link', { name: 'Chỉnh sửa', exact: true }).click();
     await expect(page.getByLabel('Tên tệp kế hoạch')).toHaveValue('ke-hoach.pdf');
@@ -280,9 +286,18 @@ test('staff submits a plan and the reviewer opens its exact attempt from the not
     await description.fill(originalDescription);
     await expect(submit).toBeDisabled();
     await description.fill('Kế hoạch đã bổ sung');
+    await page.getByLabel('Chọn tệp kế hoạch').setInputFiles('templates/mau_ke_hoach.xlsx');
     await page.getByLabel('Chọn tệp công văn').setInputFiles({ name: 'cong-van.pdf', mimeType: 'application/pdf', buffer: plan });
     await page.getByRole('button', { name: 'Lịch và địa điểm' }).click();
     await expect(page.locator('input[name="startAt"]')).toHaveValue(new Date(start).toISOString());
+    await page.getByRole('button', { name: 'Phân công', exact: true }).click();
+    await page.getByRole('button', { name: 'Thêm nhiệm vụ' }).click();
+    const leader = page.locator('.assignment-row').last();
+    await leader.getByLabel('Loại nhiệm vụ').selectOption('leader');
+    await leader.getByLabel('Tên nhiệm vụ').fill('Trưởng BTC');
+    await page.getByLabel('Tìm người phụ trách').fill('facultyA');
+    const assignee = leader.getByLabel('Người phụ trách', { exact: true });
+    await assignee.selectOption(String(member.id_nguoi_dung));
     const resent = page.waitForResponse((response) =>
       new URL(response.url()).pathname === `/api/backend/activities/${id}` && response.request().method() === 'PATCH');
     await submit.click();
@@ -290,6 +305,12 @@ test('staff submits a plan and the reviewer opens its exact attempt from the not
     const { reviewId: secondReviewId } = await (await resent).json() as { reviewId: number };
     await expect(page).toHaveURL(staffDetail);
     await reviewerPage.goto(`/system?review=${secondReviewId}`);
+    await reviewerPage.getByRole('button', { name: 'Xem kế hoạch hoạt động' }).click();
+    const workbook = reviewerPage.getByRole('dialog', { name: 'Xem trước mau_ke_hoach.xlsx' });
+    await expect(workbook.getByRole('region', { name: 'Kế hoạch hoạt động' }).getByRole('table')).toBeVisible();
+    await expect(workbook.getByRole('region', { name: 'Phân công nhiệm vụ' }).getByRole('table')).toBeVisible();
+    await workbook.getByRole('button', { name: 'Đóng' }).click();
+    await expect(workbook).not.toBeVisible();
     await expect(reviewerPage.getByText('cong-van.pdf', { exact: true })).toHaveCount(0);
     await expect(reviewerPage.getByRole('link', { name: 'Xem công văn' })).toHaveAttribute('href', /\/documents\/letter\?preview=1$/);
     await expect(reviewerPage.getByRole('link', { name: 'Tải xuống công văn' })).toHaveAttribute('download', 'cong-van.pdf');
@@ -310,51 +331,25 @@ test('staff submits a plan and the reviewer opens its exact attempt from the not
     await expect(page).toHaveURL('/system?view=activities');
     await page.goto('/system?view=reviews');
     await expect(page).toHaveURL('/system?view=activities');
+    await page.goto('/system?view=activities&group=review');
     await page.getByRole('searchbox', { name: 'Tìm kiếm' }).fill(name);
     const staffFilter = page.getByRole('combobox', { name: 'Trạng thái xét duyệt' });
+    await expect(staffFilter.locator('option')).toHaveText(['Tất cả', 'Chờ xét duyệt', 'Bị từ chối']);
+    await expect(staffCard).toHaveCount(0);
     await staffFilter.selectOption('pending');
     await expect(staffCard).toHaveCount(0);
-    await staffFilter.selectOption('approved');
-    await expect(staffCard.getByRole('button', { name: 'Công bố', exact: true })).toBeEnabled();
-    await staffCard.getByRole('link', { name, exact: true }).click();
-    await expect(page).toHaveURL(staffDetail);
-    await expect(page.getByRole('link', { name: 'Chỉnh sửa', exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Gỡ', exact: true })).toBeDisabled();
-    await page.getByRole('link', { name: 'Chỉnh sửa', exact: true }).click();
-    const editorPublish = page.getByRole('button', { name: 'Công bố', exact: true });
-    await expect(editorPublish).toBeEnabled();
-    await page.getByLabel('Tên hoạt động').fill(`${name} đã sửa`);
-    await expect(editorPublish).toBeDisabled();
-    await expect(page.getByRole('button', { name: 'Gửi xét duyệt', exact: true })).toBeEnabled();
-    await page.getByLabel('Tên hoạt động').fill(name);
-    await expect(editorPublish).toBeEnabled();
+    await staffFilter.selectOption('rejected');
+    await expect(staffCard).toHaveCount(0);
+    const published = await page.request.get(`/api/backend/activities/${id}/editor`);
+    expect(await published.json()).toMatchObject({ status: 'published', editable: false, canPublish: false });
     await page.goto(staffDetail);
-    await page.getByRole('button', { name: 'Công bố', exact: true }).click();
-    const publish = page.getByRole('dialog', { name: 'Công bố hoạt động?' });
-    await publish.getByRole('button', { name: 'Xác nhận công bố' }).click();
-    await expect(publish.getByRole('list', { name: 'Thông báo thao tác' })).toContainText('Chọn đúng một Chủ toạ');
-    const assignmentsSaved = await page.evaluate(async ({ activityId, actorId }) => {
-      const endpoint = `/api/backend/activities/${activityId}`;
-      const { name, revision } = await (await fetch(`${endpoint}/editor`)).json();
-      return (await fetch(endpoint, {
-        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, revision, saveAssignments: true, assignments: [{ userId: actorId, name: 'Trưởng BTC', type: 'leader' }] }),
-      })).ok;
-    }, { activityId: id, actorId: principal.id });
-    expect(assignmentsSaved).toBe(true);
-    const publishEndpoint = `**/api/backend/activities/${id}`;
-    await page.route(publishEndpoint, (route) => route.fulfill({
-      status: 400, json: { message: 'Hoạt động đã đến giờ bắt đầu và hết hạn công bố.' },
-    }), { times: 1 });
-    await publish.getByRole('button', { name: 'Xác nhận công bố' }).click();
-    await expect(publish.getByRole('list', { name: 'Thông báo thao tác' })).toContainText('Hoạt động đã đến giờ bắt đầu và hết hạn công bố.');
-    await expect(publish).toBeVisible();
-    await publish.getByRole('button', { name: 'Xác nhận công bố' }).click();
-    await expect(page).toHaveURL('/system?view=activities&group=upcoming');
-    await page.getByRole('button', { name: 'Xét duyệt', exact: true }).click();
-    await expect(staffCard.getByText('Đã duyệt', { exact: true })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Chỉnh sửa', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Công bố', exact: true })).toHaveCount(0);
+    await page.goto('/system?view=activities&group=upcoming');
+    await page.getByRole('searchbox', { name: 'Tìm kiếm' }).fill(name);
+    await expect(staffCard).toBeVisible();
     await expect(staffCard.getByRole('button', { name: 'Công bố', exact: true })).toHaveCount(0);
-    await expect(staffCard.getByRole('button', { name: 'Đã công bố', exact: true })).toBeDisabled();
+    await expect(staffCard.locator('footer :is(button, a)')).toHaveCount(0);
     await approved.click();
     const attempts = reviewerPage.getByRole('dialog');
     const day = (value: number) => new Intl.DateTimeFormat('en-GB', { dateStyle: 'short', timeZone: 'Asia/Ho_Chi_Minh' }).format(value);

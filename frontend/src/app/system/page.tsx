@@ -32,7 +32,7 @@ export default async function SystemPage({ searchParams }: { searchParams: Promi
     if (query.view === 'tasks' && typeof query.taskActivity === 'string' && (user.role === 'staff' || isStudentRole(user.role))) {
       return <div className="container system-workspace">
         <PageHeader cover><h1>Nhiệm vụ hoạt động</h1></PageHeader>
-        <PersonalAssignments headers={headers} taskActivity={query.taskActivity} student={isStudentRole(user.role) && user.type === 'student'} />
+        <PersonalAssignments headers={headers} taskActivity={query.taskActivity} />
       </div>;
     }
     if (user.role === 'staff' && typeof query.review === 'string' && /^[1-9]\d*$/.test(query.review) && Number(query.review) <= 4294967295) {

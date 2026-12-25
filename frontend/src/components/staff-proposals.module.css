@@ -1,0 +1,142 @@
+.board {
+  display: grid;
+  gap: 20px;
+  container-type: inline-size;
+}
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 14px 18px;
+  border-radius: 16px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+
+.filterGroup {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.filterTab {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 42px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--canvas);
+  color: var(--muted);
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.filterTab:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.filterTab[aria-pressed='true'] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--surface);
+}
+
+.filterCount {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 22px;
+  padding-inline: 6px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+  background: rgb(0 0 0 / 8%);
+}
+
+.filterTab[aria-pressed='true'] .filterCount {
+  background: rgb(255 255 255 / 22%);
+}
+
+.searchWrap {
+  position: relative;
+  flex: 1 1 260px;
+  max-width: 380px;
+  min-width: 0;
+}
+
+.searchWrap svg {
+  position: absolute;
+  left: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 18px;
+  height: 18px;
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.searchWrap input {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 14px 10px 42px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--muted) 50%, var(--line));
+  background: var(--canvas);
+  color: var(--ink);
+  font-size: 0.95rem;
+}
+
+.searchWrap input:focus-visible {
+  background: var(--surface);
+}
+
+@container (min-width: 981px) {
+  .board .layout { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) 148px 160px }
+}
+
+.board a.action {
+  min-height: 44px;
+  padding: 8px 14px;
+  border-radius: 12px;
+  font-size: .87rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.statusPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  background: var(--waiting-bg);
+  color: var(--waiting-ink);
+}
+
+.statusPill::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.statusPill[data-status='approved'] {
+  background: color-mix(in srgb, var(--positive) 13%, var(--surface));
+  color: var(--positive);
+}
+
+@container (max-width: 640px) {
+  .searchWrap { max-width: none }
+  .board a.action { width: 100% }
+}

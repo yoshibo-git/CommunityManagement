@@ -24,7 +24,9 @@ export function WorkspaceBack({ role }: { role: WorkspaceData['user']['role'] })
   }
 
   function destination() {
-    if (query.get('from') === 'home' && query.has('activity')) return '/#hoat-dong';
+    if (query.get('from') === 'home' && query.has('activity')) {
+      return role === 'staff' ? '/system?view=activities' : '/#hoat-dong';
+    }
     if (editor && /^\d+$/.test(editor)) return `/system?view=activities&activity=${editor}`;
     if (query.get('from') === 'tasks' && isOfficerRole(role)) return `${officerWorkspaceUrl}&section=tasks&tab=mine`;
     if (isOfficerRole(role) && query.has('activity') && (query.get('search') || query.get('status'))) {
@@ -47,8 +49,9 @@ export function WorkspaceBack({ role }: { role: WorkspaceData['user']['role'] })
   }
 
   const creatingActivity = role === 'staff' && editor === 'new';
-  const reviewDetail = isOfficerRole(role) && query.has('review');
-  if (reviewDetail || creatingActivity || createAccount || (query.has('activity') && !editor && !query.has('review') &&
+  const reviewTitle = !query.has('review') ? null : role === 'staff' ? 'Xét duyệt hoạt động'
+    : isOfficerRole(role) ? 'Chi tiết xét duyệt' : null;
+  if (reviewTitle || creatingActivity || createAccount || (query.has('activity') && !editor && !query.has('review') &&
     (['activities', 'published', 'attendance'].includes(view ?? '') ||
       (view === 'officer' && !['tasks', 'reviews'].includes(query.get('section') ?? ''))))) {
     return <PageHeader cover>
@@ -56,8 +59,8 @@ export function WorkspaceBack({ role }: { role: WorkspaceData['user']['role'] })
         <Link href={destination()} prefetch={false} aria-label="Quay lại" title="Quay lại">
           <Icon name="chevronDown" />
         </Link>
-        {creatingActivity ? <h1 id="create-activity-title" tabIndex={-1}>Tạo hoạt động</h1>
-          : <h1>{createAccount ? 'Tạo tài khoản' : reviewDetail ? 'Chi tiết xét duyệt' : 'Chi tiết hoạt động'}</h1>}
+        {creatingActivity ? <h1 id="create-activity-title" tabIndex={-1}>{query.has('proposal') ? 'Tạo hoạt động đề xuất' : 'Tạo hoạt động'}</h1>
+          : <h1>{createAccount ? 'Tạo tài khoản' : reviewTitle ?? 'Chi tiết hoạt động'}</h1>}
       </div>
     </PageHeader>;
   }

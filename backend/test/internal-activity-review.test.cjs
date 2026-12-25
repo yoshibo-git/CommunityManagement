@@ -24,7 +24,7 @@ assert.ok(redis.port && redis.port !== '6379');
 const origin = 'http://127.0.0.1:3102';
 const password = 'Review-fixtures-only-28';
 const sessions = {};
-let app, db, base, staffId, cohortId, secondCohortId;
+let app, db, base, staffId, leaderId, cohortId, secondCohortId;
 
 async function call(method, path, actor, payload) {
   const headers = { Origin: origin, ...(actor && { Cookie: sessions[actor] }) };
@@ -84,6 +84,7 @@ before(async () => {
       loai_nguoi_dung: type, id_vai_tro: roleRow.id_vai_tro, id_khoa: faculty, id_khoa_hoc: cohort, id_phong_ban: department ?? null,
     } });
     if (username === 'staff') staffId = user.id_nguoi_dung;
+    if (username === 'facultyA') leaderId = user.id_nguoi_dung;
     const login = await call('POST', 'auth/login/password', null, { username, password });
     assert.equal(login.status, 201);
     sessions[username] = login.headers.get('set-cookie').split(';')[0];
@@ -232,6 +233,7 @@ function submitted(scope, options = {}) {
   const end = Date.parse(activity.endAt);
   return {
     scope, submitReview: true, submissionId: randomUUID(),
+    assignments: [{ type: 'leader', name: 'Trưởng BTC', userId: leaderId }],
     ...(scope === 'khoa' ? { facultyId: 'A' } : scope === 'khoa_hoc' ? { cohortIds: [cohortId] } : {}),
     ...activity,
     ...(!options.revision && { attendanceSessions: [
@@ -252,7 +254,7 @@ const decide = (id, actor, decision, reason, status) => response('POST', `${revi
 const publish = async (id, overrides = {}, status = 200) => {
   const data = await editor(id);
   return response('PATCH', `activities/${id}`, 'staff', {
-    name: data.name, revision: data.revision, publish: true, assignments: [{ type: 'leader', name: 'Trưởng BTC', userId: staffId }],
+    name: data.name, revision: data.revision, publish: true, assignments: [{ type: 'leader', name: 'Trưởng BTC', userId: leaderId }],
     ...overrides,
   }, status);
 };
@@ -310,6 +312,18 @@ test('accounts and activities present before migration retain access', async () 
   await response('POST', `activities/${legacy.id_hoat_dong}/unregister`, 'legacyStudent', {});
 });
 
+test('calendar serializes concurrent submissions and rejects a 90-minute gap but accepts two hours', async () => {
+  const base = Math.floor(runStart / 86400000) * 86400000 + 22 * 86400000;
+  const request = (minutes) => upload(submitted('khoa', {
+    startAt: instant(base + minutes * 60000), endAt: instant(base + (minutes + 60) * 60000),
+  }));
+  const results = await Promise.all([0, 1].map(() => call('POST', activities, 'staff', request(180))));
+  assert.deepEqual(results.map(r => r.status).sort(), [201, 409]);
+  const blocked = await response('POST', activities, 'staff', request(330), 409);
+  assert.match(blocked.message, /2 giờ/);
+  await response('POST', activities, 'staff', request(360));
+});
+
 test('staff can submit an activity before configuring its attendance sessions', async () => {
   const request = submitted('khoa', details(3));
   const created = await response('POST', activities, 'staff', upload({ ...request, attendanceSessions: undefined }));
@@ -324,8 +338,8 @@ test('staff can submit an activity before configuring its attendance sessions', 
   await response('POST', draftSessionsUrl, 'staff', { sessions: [checkIn] });
   assert.equal((await editor(created.id)).reviewStatus, 'pending');
   await decide(created.reviewId, 'facultyA', 'approved');
-  const failure = await publish(created.id, {}, 400);
-  assert.match(failure.message, /Cấu hình cả phiên Check-in và Check-out trước khi công bố/);
+  assert.equal((await editor(created.id)).status, 'published');
+  assert.equal(await db.phien_diem_danh.count({ where: { chi_tiet_hoat_dong: { id_hoat_dong: created.id } } }), 1);
 });
 
 test('submission, history, notification and publication require the approved version', async () => {
@@ -371,23 +385,10 @@ test('submission, history, notification and publication require the approved ver
   const again = await response('PATCH', `activities/${created.id}`, 'staff', upload(submitted('khoa', { name: 'Bản mới', revision: (await editor(created.id)).revision }), true));
   assert.notEqual(again.reviewId, created.reviewId);
   assert.equal((await response('GET', `${reviews}/${again.reviewId}`, 'facultyA')).lan_gui, 2);
-  await decide(again.reviewId, 'facultyA', 'approved');
-  await decide(again.reviewId, 'facultyA', 'approved');
   await publish(created.id, { name: 'Nội dung khác' }, 409);
-  const approved = await editor(created.id);
-  await response('PATCH', `activities/${created.id}`, 'staff', upload({
-    name: approved.name, revision: approved.revision, publish: true,
-    assignments: [{ type: 'leader', name: 'Trưởng BTC', userId: staffId }],
-  }, true), 409);
   assert.equal((await call('GET', `${reviews}/${again.reviewId}/documents/letter`, 'facultyA')).status, 200);
-  const latest = await response('PATCH', `activities/${created.id}`, 'staff', {
-    name: 'Bản mới nhất', revision: (await editor(created.id)).revision, submitReview: true, submissionId: randomUUID(),
-  });
-  assert.equal((await editor(created.id)).canPublish, false);
-  await publish(created.id, {}, 409);
-  await decide(latest.reviewId, 'facultyA', 'approved');
+  await decide(again.reviewId, 'facultyA', 'rejected', 'Cần bổ sung phân công');
   const beforeAssignments = await editor(created.id);
-  assert.equal(beforeAssignments.canPublish, true);
   for (const username of ['staff', 'facultyA', 'clerk']) {
     const candidates = await response('GET', `activities/assignees?role=leader&search=${username}`, 'staff');
     assert.ok(candidates.some(({ ten_dang_nhap }) => ten_dang_nhap === username));
@@ -396,22 +397,22 @@ test('submission, history, notification and publication require the approved ver
   assert.equal(students.length, 0);
   const assignmentUpdate = {
     name: beforeAssignments.name, revision: beforeAssignments.revision, saveAssignments: true,
-    assignments: [{ name: 'Trưởng BTC', type: 'leader', userId: staffId }],
+    assignments: [{ name: 'Trưởng BTC', type: 'leader', userId: leaderId }],
   };
   await response('PATCH', `activities/${created.id}`, 'staff', assignmentUpdate);
   await response('PATCH', `activities/${created.id}`, 'staff', assignmentUpdate, 409);
   const afterAssignments = await editor(created.id);
-  assert.equal(afterAssignments.canPublish, true);
-  assert.equal(afterAssignments.reviewId, latest.reviewId);
-  assert.equal(afterAssignments.assignments[0].userId, String(staffId));
-  for (const username of ['facultyA', 'clerk']) {
-    const { id_nguoi_dung } = await db.nguoi_dung.findUniqueOrThrow({ where: { ten_dang_nhap: username } });
-    await response('PATCH', `activities/${created.id}`, 'staff', {
-      ...assignmentUpdate, revision: (await editor(created.id)).revision,
-      assignments: [{ name: 'Trưởng BTC', type: 'leader', userId: id_nguoi_dung }],
-    });
-  }
-  await publish(created.id);
+  assert.equal(afterAssignments.canPublish, false);
+  assert.equal(afterAssignments.assignments[0].userId, String(leaderId));
+  const latest = await response('PATCH', `activities/${created.id}`, 'staff', {
+    name: 'Bản mới nhất', revision: afterAssignments.revision, submitReview: true, submissionId: randomUUID(),
+  });
+  await publish(created.id, {}, 409);
+  await decide(latest.reviewId, 'facultyA', 'approved');
+  await decide(latest.reviewId, 'facultyA', 'approved');
+  assert.equal((await editor(created.id)).status, 'published');
+  assert.equal(await db.thong_bao.count({ where: { id_hoat_dong: created.id, loai_thong_bao: 'NOTI-03' } }), 1);
+  await publish(created.id, {}, 409);
   await response('PATCH', `activities/${created.id}`, 'staff', { name: 'Đổi sau công bố', revision: (await editor(created.id)).revision }, 409);
   await response('PATCH', `activities/${created.id}/published-details`, 'staff', { name: 'Đổi sau công bố' }, 404);
   assert.equal(await belongs('studentA', created.id), true);
@@ -507,7 +508,7 @@ test('Only active CTSV leaders receive and decide cohort and school requests', a
   const deputy = await db.nguoi_dung.update({ where: { ten_dang_nhap: 'ctsvDeputy' }, data: { loai_nguoi_dung: 'pho_phong' } });
   sessions.ctsvDeputy = (await call('POST', 'auth/login/password', null, { username: 'ctsvDeputy', password })).headers.get('set-cookie').split(';')[0];
   for (const scope of ['khoa_hoc', 'toan_truong']) {
-    const created = await response('POST', activities, 'staff', upload(submitted(scope, details(scope === 'toan_truong' ? 1 : 0))));
+    const created = await response('POST', activities, 'staff', upload(submitted(scope, details(scope === 'toan_truong' ? 1 : 4))));
     const second = await response('POST', activities, 'staff', upload(submitted(scope, details(scope === 'toan_truong' ? 13 : 12))));
     assert.ok((await response('GET', 'notifications', 'officer')).items.some(({ reviewId }) => reviewId === created.reviewId));
     assert.ok((await response('GET', 'notifications', 'ctsvDeputy')).items.some(({ reviewId }) => reviewId === created.reviewId));
@@ -530,7 +531,7 @@ test('Only active CTSV leaders receive and decide cohort and school requests', a
     sessions.ctsvDeputy = (await call('POST', 'auth/login/password', null, { username: 'ctsvDeputy', password })).headers.get('set-cookie').split(';')[0];
     const record = await db.chi_tiet_hoat_dong.findUniqueOrThrow({ where: { id_hoat_dong: created.id } });
     assert.ok(record.thoi_gian_bat_dau);
-    await publish(created.id);
+    assert.equal((await editor(created.id)).status, 'published');
     assert.equal(await belongs('studentA', created.id), true);
     assert.equal(await belongs('studentB', created.id), scope === 'toan_truong');
     await response('POST', `activities/${created.id}/register`, 'studentB', {}, scope === 'toan_truong' ? 201 : 404);
@@ -552,7 +553,7 @@ test('combined scope restricts student visibility and registration to the facult
     await response('GET', `${reviews}/${reviewId}`, otherReviewer, undefined, 404);
     await decide(reviewId, otherReviewer, 'approved', undefined, 404);
     await decide(reviewId, reviewer, 'approved');
-    await publish(id);
+    assert.equal((await editor(id)).status, 'published');
     for (const [student, allowed] of [
       ['studentA', true], ['studentA25', true], ['studentAWithoutCohort', false], ['studentB24', false],
     ]) {
@@ -584,8 +585,8 @@ test('Admin filters by faculty and cohort and can appoint a faculty head without
 
 test('Both department leaders can review, with one decision and no replacement while pending', async () => {
   for (const [kind, code, leader, deputy, outsider, payload] of [
-    ['faculty', 'A', 'facultyA', 'deputyA', 'facultyB', submitted('khoa')],
-    ['department', 'CTSV', 'officer', 'ctsvDeputy', 'facultyB', submitted('toan_truong')],
+    ['faculty', 'A', 'facultyA', 'deputyA', 'facultyB', submitted('khoa', details(15))],
+    ['department', 'CTSV', 'officer', 'ctsvDeputy', 'facultyB', submitted('toan_truong', details(16))],
   ]) {
     const units = await response('GET', 'users/departments', 'admin');
     const unit = units.find((item) => item.kind === kind && item.code === code);
@@ -666,5 +667,5 @@ test('external intake and concurrent submission create one activity; resubmissio
   assert.equal(latest.lan_gui, rejected.lan_gui + 1);
   assert.deepEqual(await db.yeu_cau_duyet_hoat_dong.findUniqueOrThrow({ where: { id_yeu_cau_duyet: created.reviewId } }), rejected);
   await decide(resubmitted.reviewId, 'officer', 'approved');
-  assert.equal((await editor(created.id)).status, 'draft');
+  assert.equal((await editor(created.id)).status, 'published');
 });

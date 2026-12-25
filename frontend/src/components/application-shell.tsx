@@ -26,8 +26,8 @@ export function ApplicationShell({ user, theme, children }: {
     desktop.addEventListener('change', syncDrawer);
     return () => desktop.removeEventListener('change', syncDrawer);
   }, []);
-  const brand = <Link className={styles.brand} href="/" aria-label="CM UTE — Trang chủ" onClick={close}>
-    <strong>CM <span>UTE</span></strong>
+  const brand = <Link className={styles.brand} href="/" aria-label="ACM UTE — Trang chủ" onClick={close}>
+    <strong>ACM <span>UTE</span></strong>
   </Link>;
   return <div className={styles.shell}>
     <header className={styles.bar}>

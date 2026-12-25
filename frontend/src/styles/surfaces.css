@@ -44,6 +44,14 @@ dialog::backdrop { background: #071735a6 }
 .theme-option { width: 100%; justify-content: start; padding-inline: 12px; color: inherit }
 .notification-panel { position: absolute; top: calc(100% + 10px); right: 0; width: min(400px,90vw); z-index: 10 }
 .notification-panel-heading { padding: 10px 14px; position: sticky; top: 0; background: var(--surface) }
+.notification-panel > p {
+  display: grid; justify-items: center; gap: 10px; margin: 0; padding: 24px 16px;
+  border-top: 1px solid var(--line); text-align: center; white-space: normal;
+}
+.notification-panel > p > svg {
+  width: 44px; height: 44px; padding: 10px; border-radius: 50%;
+  background: var(--tint); color: var(--accent);
+}
 .notification-panel ul,.overview-rows,.toast-stack,.location-results,.footer-inner ul { list-style: none; padding: 0 }
 .notification-link { display: flex; align-items: center; gap: 12px; padding: 16px; text-align: left; width: 100%; color: var(--ink); text-decoration: none; border-top: 1px solid var(--line) }
 .notification-copy { display: grid; flex: 1; min-width: 0; font-size: .93rem; font-weight: 400 }

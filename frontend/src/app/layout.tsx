@@ -8,7 +8,7 @@ import './globals.css';
 import './presentation.css';
 
 export const metadata: Metadata = {
-  title: { default: 'CM UTE — Hoạt động cộng đồng', template: '%s | CM UTE' },
+  title: { default: 'ACM UTE — Hoạt động cộng đồng', template: '%s | ACM UTE' },
   description: 'Kết nối sinh viên, nhà trường và các đơn vị trong những hoạt động vì cộng đồng.',
 };
 

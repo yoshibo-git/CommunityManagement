@@ -1,10 +1,23 @@
 export const taskTypes: Record<string, string> = { leader: 'Chủ toạ', member: 'Thành viên', logistics: 'Hậu cần' };
 export function taskStatus(status?: string) {
+  if (status === 'reassignment') return 'Chờ phân công lại';
+  if (status === 'in_progress') return 'Đã nhận';
   if (status === 'overdue') return 'Quá hạn';
   if (status === 'completed') return 'Hoàn thành';
   if (status === 'pending_review') return 'Chờ xác nhận';
   return 'Chưa hoàn thành';
 }
+
+export type TaskChange = {
+  id: number; kind: 'transfer' | 'extension'; status: 'pending' | 'approved' | 'rejected';
+  reason: string; deadlineAt: string | null; response: string | null;
+};
+
+export type TaskTiming = {
+  deadlineAt?: string | null;
+  requestLimit?: string;
+  change?: TaskChange;
+};
 
 export type SystemActivity = {
   scope?: string | null;
@@ -21,9 +34,9 @@ export type SystemActivity = {
   registrationStatus: string | null; awardedPoints: number;
   attendanceLocation?: { latitude: number; longitude: number };
   sessions: { id: number; type: string; status: string; startAt: string; endAt: string; radius?: number | null; revision?: string; attended?: boolean }[];
-  tasks: { id: number; deadlineAt?: string | null; name: string; status: string; startAt: string | null; endAt: string | null; description?: string | null; type?: string | null }[];
-  assignments?: { id: number; deadlineAt?: string | null; name: string; type: string | null; assignee: string; assigneeCode?: string; status?: string; mine?: boolean;
-    description?: string | null; startAt?: string | null; endAt?: string | null }[];
+  tasks: (TaskTiming & { id: number; name: string; status: string; startAt: string | null; endAt: string | null; description?: string | null; type?: string | null })[];
+  assignments?: (TaskTiming & { id: number; name: string; type: string | null; assignee: string; assigneeCode?: string; status?: string; mine?: boolean;
+    description?: string | null; startAt?: string | null; endAt?: string | null })[];
 };
 
 export type WorkspaceData = {
@@ -72,10 +85,10 @@ export const workspaceViews = {
   activities: 'Hoạt động',
   registrations: 'Kết quả tham gia',
   published: 'Lịch sử hoạt động',
-  evidenceReview: 'Duyệt minh chứng',
+  evidenceReview: 'Duyệt kê khai',
   attendance: 'Điểm danh',
   statistics: 'Thống kê của tôi',
-  evidence: 'Minh chứng bên ngoài',
+  evidence: 'Kê khai hoạt động bên ngoài',
   tasks: 'Nhiệm vụ hoạt động',
   profile: 'Hồ sơ cá nhân',
 } as const;

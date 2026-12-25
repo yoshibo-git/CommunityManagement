@@ -116,18 +116,9 @@ dialog.taskDialog { padding:14px clamp(16px, 3vw, 28px) 22px }
 .activityList { container-type: inline-size; }
 .activityList .cover { justify-content:stretch }
 .managementCalendar { max-width:440px; margin-bottom:20px }
-.managementGrid footer > :is(a,button) {
-  display:flex; align-items:center; justify-content:center; padding:10px 16px;
-  border:0; font-weight:600; text-decoration:none; background:#087952; color:white;
-}
-.managementGrid footer > button:disabled { background:var(--navigation); color:var(--muted); opacity:1; cursor:default }
-.managementGrid footer > button.waitReview:disabled { background:#ffdf79; color:#593900 }
-.managementGrid footer > a.viewDetail { color:#151515; background:white; border:1px solid #b9c2d1 }
 .managementGrid .badge[data-status=completed],.badge[data-setup=ready] { color:#076344; background:#d7f6e7 }
 .badge[data-status=pending_completed],.badge[data-setup=partial] { color:var(--waiting-ink); background:var(--waiting-bg) }
 .badge[data-setup=missing] { color:#a1172b; background:#ffe1e5 }
-.managementGrid footer > a.editReview,.managementGrid footer > button:global(.activity-danger) { background:#c42b3b; color:white }
-.managementGrid footer > :is(a,button:enabled):hover { filter:brightness(.93); text-decoration:none }
 
 
 .welcome,.cover {
@@ -322,6 +313,29 @@ dialog.taskDialog { padding:14px clamp(16px, 3vw, 28px) 22px }
 }
 .toolbar { justify-content: space-between; flex-wrap: wrap; margin: 30px 0 18px; }
 .detailPanel { container-type:inline-size; display:grid; grid-template-columns:minmax(0,1fr); gap:18px }
+.ownerOverview { display:grid; gap:20px; align-items:start; grid-template-columns:minmax(0,1fr) }
+@media (min-width: 1000px) {
+  .ownerOverview { grid-template-columns:minmax(0,2fr) minmax(280px,1fr) }
+}
+.planFiles > div { border-top:1px solid var(--line); padding-top:16px }
+.planFiles > div + div { margin-top:16px }
+.planFiles dt { font-weight:600; margin-bottom:6px }
+.planFiles dd { color:var(--muted); font-size:.92rem }
+.planRow, .planName, .planActions { display:flex; align-items:center; gap:8px }
+.planRow { flex-wrap:wrap; margin:0 }
+.planName {
+  flex:1 1 150px; min-width:0; min-height:44px; padding:9px 12px;
+  background:var(--canvas); color:var(--ink); border:1px solid var(--line);
+  border-radius:12px; font-weight:500; overflow-wrap:anywhere;
+}
+.planActions { margin-left:auto; flex-wrap:wrap }
+.planActions > :is(a,button) {
+  display:inline-flex; align-items:center; justify-content:center; gap:6px;
+  min-width:44px; min-height:44px; padding:8px; border-radius:12px;
+  background:var(--surface); color:var(--accent); border:1px solid var(--line); text-decoration:none;
+}
+.planActions > :is(a,button):hover { background:var(--tint); border-color:var(--accent) }
+.planName svg, .planActions > :is(a,button) svg { flex:none; width:19px; height:19px; color:var(--accent) }
 .detailPanel, .reviewEntry {
   padding:clamp(16px,2vw,28px); border-radius:18px; background:var(--surface);
   border:1px solid var(--line); overflow-wrap:anywhere; min-width:0;
@@ -409,6 +423,16 @@ dialog.taskDialog { padding:14px clamp(16px, 3vw, 28px) 22px }
 }
 .detailHeading,.sessionRow { display:flex; align-items:center; gap:12px; flex-wrap:wrap }
 .detailHeading { justify-content:space-between }
+.detailPanel > .detailHeading > span:global(.status-label) { background:transparent; padding:0 }
+.reviewDecisions {
+  display:flex; flex-wrap:wrap; justify-content:flex-end; gap:10px;
+  padding-top:16px; border-top:1px solid var(--line);
+}
+.reviewDecisions button {
+  min-height:44px; padding:8px 22px; border-radius:999px; font-weight:600;
+  background:#08794f; color:#fff;
+}
+.reviewDecisions button[aria-haspopup] { background:#c42b3b }
 .reviewHeading { padding-bottom:14px; border-bottom:1px solid var(--line) }
 .rejectionReason { display:grid; gap:6px; padding-top:16px; border-top:1px solid var(--line) }
 .rejectionReason h3 { margin:0; color:var(--color-danger) }
@@ -451,11 +475,17 @@ dialog.taskDialog { padding:14px clamp(16px, 3vw, 28px) 22px }
 }
 .finalizeActions > :global(.button):enabled:hover { background:#065f42; color:white }
 .finalizeActions > dialog { text-align:left }
-.activityTabs :is(a,button),.activityActions a.createActivity {
+.activityTabs :is(a,button),.activityActions a.createActivity,.detailActions > button:global(.activity-danger),
+.draftActions > :global(.button),button.withdrawReview {
   display:inline-flex; align-items:center; min-height:44px; padding:8px 16px; border-radius:24px;
   background:var(--surface); color:var(--ink); border:1px solid var(--line);
   font-size:.92rem; font-weight:600; text-decoration:none;
 }
+button.withdrawReview { margin-inline-start:auto; background:#fff; color:#000 }
+.draftActions > :global(.button-primary) { background:var(--ink); color:var(--surface) }
+.draftActions > :global(.activity-danger) { background:#fff1f2; border-color:#fecdd3; color:#a51d36 }
+.draftActions > :global(.button):not(:disabled):hover { border-color:currentColor; text-decoration:none }
+.detailActions > button:global(.activity-danger),button.confirmCancel { background:#c42b3b; border-color:transparent; color:white }
 .activityTabs :is(a,button):hover { border-color:var(--accent); text-decoration:none }
 .toolbar > div.activityActions { width:auto }
 .activityActions a.createActivity {
@@ -476,13 +506,8 @@ dialog.taskDialog { padding:14px clamp(16px, 3vw, 28px) 22px }
   .filterToggle,.toolbar > div.activityActions,.activityActions a.createActivity { width:100% }
 }
 .badge {
-  border-radius: 20px;
-  padding: 4px 10px;
-  font-size: .8125rem;
-  font-weight: 600;
   color: var(--accent);
   background: var(--tint);
-  text-decoration: none;
 }
 .toolbar form[role=search] { position:relative; width:min(100%,340px) }
 .toolbar > div:not([hidden]) { display:flex; align-items:center; gap:12px; flex-wrap:wrap }
@@ -524,9 +549,7 @@ dialog.taskDialog { padding:14px clamp(16px, 3vw, 28px) 22px }
 :global(.activity-results-list):has(> .row) { container-type: inline-size; }
 .grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:clamp(16px,2vw,28px) }
 .discoveryCards h3 a { text-decoration:underline; text-underline-offset:4px }
-.grid footer > button.primary { background:#087952; color:white }
-.grid footer > button.primary[data-cancel=true]:enabled { background:#c42b3b }
-.grid footer > button.primary:disabled { color:var(--muted); background:var(--canvas) }
+.registrationButton { border-radius:999px }
 .registrationDialog {
   --spacing:clamp(18px,4vw,28px);
   width:min(480px,calc(100% - 28px)); max-height:90dvh; margin:auto; padding:var(--spacing);
@@ -541,6 +564,11 @@ dialog.taskDialog { padding:14px clamp(16px, 3vw, 28px) 22px }
 .registrationDialog > button:hover { background:var(--navigation); color:var(--ink) }
 .registrationDialog p { margin:16px 0 24px; line-height:1.6; overflow-wrap:anywhere }
 .registrationDialog strong { color:var(--ink); font-weight:600 }
+.attendanceWarning {
+  display:block; margin-bottom:16px; padding:12px 16px; border-left:4px solid #d97706;
+  border-radius:8px; background:#fff7e0; color:#783c08;
+}
+.attendanceWarning strong { display:block; margin-bottom:4px; color:inherit }
 .registrationActions { display:flex; justify-content:flex-end; padding-top:18px; border-top:1px solid var(--line) }
 .registrationActions button {
   min-height:46px; padding:10px 22px; border:0; border-radius:12px;

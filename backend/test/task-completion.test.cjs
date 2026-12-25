@@ -31,7 +31,8 @@ test('evidence awaits a separate approval by the activity owner', async (t) => {
       async findFirst({ where }) {
         assert.equal(where.id_chi_tiet_hoat_dong, 2);
         if (where.id_nguoi_dung !== undefined && where.id_nguoi_dung !== task.assignee) return null;
-        return { trang_thai: task.status, id_nguoi_dung: task.assignee, loai_nhiem_vu: 'member' };
+        return { trang_thai: task.status, id_nguoi_dung: task.assignee, loai_nhiem_vu: 'member',
+          han_nop_minh_chung: null, yeu_cau_nhiem_vu: [] };
       },
       async update({ where, data }) {
         assert.deepEqual(where, { id_phan_cong: 9 });
@@ -43,6 +44,8 @@ test('evidence awaits a separate approval by the activity owner', async (t) => {
   const service = new ActivitiesService({ runInTransaction: (run) => run(tx) }, { lockForWrite: async () => {} });
   await assert.rejects(service.completeTask({ role: 'can_bo_khoa', id: 7 }, 1, 9), { status: 404 });
   await assert.rejects(service.completeTask({ role: 'staff', id: 5 }, 1, 9), { status: 404 });
+  await assert.rejects(service.completeTask({ role: 'can_bo_khoa', id: 8 }, 1, 9, evidence), { status: 409 });
+  task.status = 'in_progress';
   await assert.rejects(service.completeTask({ role: 'can_bo_khoa', id: 8 }, 1, 9), { status: 400 });
   await assert.rejects(service.completeTask({ role: 'can_bo_khoa', id: 8 }, 1, 9, { ...evidence, buffer: Buffer.from('invalid') }), { status: 400 });
   await assert.rejects(service.completeTask({ role: 'can_bo_khoa', id: 8 }, 1, 9, { ...evidence, buffer: Buffer.concat([buffer, Buffer.from([0])]) }), { status: 400 });

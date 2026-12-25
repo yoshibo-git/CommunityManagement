@@ -18,7 +18,7 @@ export default function LoginPage() {
     <div className="auth-campus">
       <Image src={banner} alt="" fill sizes="(max-width: 860px) 100vw, 60vw" loading="eager" />
       <div className="auth-welcome">
-        <p>CM UTE · Hoạt động cộng đồng</p>
+        <p>ACM UTE · Hoạt động cộng đồng</p>
         <h2>Chào mừng<br /><em>trở lại.</em></h2>
         <p>Khám phá hoạt động, theo dõi lịch tham gia và cùng xây dựng cộng đồng UTE.</p>
       </div>

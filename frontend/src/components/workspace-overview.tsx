@@ -136,9 +136,10 @@ async function StaffOverview({ data, headers }: { data: WorkspaceData; headers: 
   const actions = [
     { icon: 'check', title: 'Xác nhận hoàn thành hoạt động', detail: `${waitingForPoints.length} hoạt động chờ xác nhận`,
       href: waitingForPoints.length === 1 ? `/system?view=activities&group=upcoming&activity=${waitingForPoints[0].id}` : '/system?view=activities&group=upcoming', count: waitingForPoints.length },
-    { icon: 'calendar', title: 'Công bố hoạt động', detail: `${ready.length} hồ sơ đã được duyệt`, href: reviewUrl, count: ready.length },
+    { icon: 'calendar', title: 'Công bố hoạt động', detail: `${ready.length} hồ sơ đã được duyệt`,
+      href: ready.length === 1 ? `/system?view=activities&activity=${ready[0].id}` : '/system?view=activities', count: ready.length },
     { icon: 'document', title: 'Duyệt nhiệm vụ', detail: `${awaiting} nhiệm vụ chờ xác nhận`, href: '/system?view=tasks', count: awaiting },
-    { icon: 'upload', title: 'Duyệt minh chứng', detail: `${evidencePending} hồ sơ bên ngoài chờ duyệt`, href: '/system?view=evidenceReview', count: evidencePending },
+    { icon: 'upload', title: 'Duyệt kê khai', detail: `${evidencePending} hồ sơ bên ngoài chờ duyệt`, href: '/system?view=evidenceReview', count: evidencePending },
   ] as const;
   const work = actions.filter(action => action.count > 0);
   return <>
@@ -156,13 +157,13 @@ async function StaffOverview({ data, headers }: { data: WorkspaceData; headers: 
           ['Chờ xác nhận', awaiting, 'yellow'],
           ['Quá hạn', overdue, 'red'],
         ]} />
-        {evidence ? <StaffProgress title="Minh chứng bên ngoài" href="/system?view=evidenceReview" count={evidence.length - evidencePending}
+        {evidence ? <StaffProgress title="Kê khai hoạt động bên ngoài" href="/system?view=evidenceReview" count={evidence.length - evidencePending}
           segments={[
             ['Đã duyệt', evidence.filter(e => e.status === 'approved').length, 'green'],
             ['Chờ duyệt', evidencePending, 'yellow'],
             ['Từ chối', evidence.filter(e => e.status === 'rejected').length, 'red'],
           ]} />
-          : <div><dt><Link href="/system?view=evidenceReview">Minh chứng bên ngoài</Link></dt><dd><small role="alert">Không thể tải hồ sơ minh chứng.</small></dd></div>}
+          : <div><dt><Link href="/system?view=evidenceReview">Kê khai hoạt động bên ngoài</Link></dt><dd><small role="alert">Không thể tải hồ sơ minh chứng.</small></dd></div>}
         <StaffProgress title="Tiến độ hoạt động" count={finished} suffix="hoàn thành" segments={[
           ['Hoàn thành', finished, 'green'],
           ['Mở đăng ký', activityCount('published'), 'blue'],

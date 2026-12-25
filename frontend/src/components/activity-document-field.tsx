@@ -26,21 +26,71 @@ export async function requestActivitySpreadsheet<T>(file: File, preview = false,
   return response.json() as Promise<T>;
 }
 
-export function ActivityDocumentField({ label, documentLabel, savedName, savedUrl, selected, removed, onSelect, onRemove, onReadPlan, readingPlan,
-  evidence = false, external = false, disabled = false }: {
-  label: string; documentLabel: string; savedName?: string | null; savedUrl?: string | null;
-  selected: ActivityDocument | null; removed: boolean;
-  onReadPlan?: (file: File) => void; readingPlan?: boolean;
-  onSelect: (document: ActivityDocument | null) => void; onRemove: () => void;
-  evidence?: boolean; external?: boolean; disabled?: boolean;
+async function resolveDocumentFile(name: string, preview: string | null, errorMessage: string, selected?: ActivityDocument | null) {
+  if (selected?.file) return selected.file;
+  if (!preview) throw new Error(errorMessage);
+  const response = await fetch(preview, { cache: 'no-store' });
+  if (!response.ok) throw new Error(errorMessage);
+  return new File([await response.blob()], name);
+}
+
+export function SpreadsheetPreview({ name, preview, label, selected, evidence = false }: {
+  name: string; preview: string | null; label: string; selected?: ActivityDocument | null; evidence?: boolean;
 }) {
-  const input = useRef<HTMLInputElement>(null);
   const previewDialog = useRef<HTMLDialogElement>(null);
   const previewTitle = useId();
   const toast = useToast();
   const [loadingPreview, setLoadingPreview] = useState(false);
   const [sheets, setSheets] = useState<PreviewSheet[]>([]);
-  const [previewName, setPreviewName] = useState('');
+  const trigger = useRef<HTMLButtonElement>(null);
+
+  async function openSpreadsheet() {
+    if (!preview || loadingPreview) return;
+    setLoadingPreview(true);
+    try {
+      const file = await resolveDocumentFile(name, preview, 'Không thể tải tệp để xem trước.', selected);
+      const result = await requestActivitySpreadsheet<{ sheets: PreviewSheet[] }>(file, true, evidence);
+      if (!result.sheets.length) throw new Error('Tệp không có trang tính để xem.');
+      setSheets(result.sheets);
+      previewDialog.current?.showModal();
+    } catch (error) {
+      toast('error', error instanceof Error ? error.message : 'Không thể mở bản xem trước.', trigger.current?.closest('dialog'));
+    } finally { setLoadingPreview(false); }
+  }
+  return <>
+    <button ref={trigger} type="button" className="button button-outline" aria-label={label} title="Xem"
+      disabled={!preview || loadingPreview} aria-busy={loadingPreview} aria-haspopup="dialog" onClick={() => void openSpreadsheet()}>
+      <Icon name="eye" />{loadingPreview && 'Đang mở…'}
+    </button>
+    <dialog ref={previewDialog} className="surface face-guide activity-spreadsheet-dialog" aria-labelledby={previewTitle} onClose={() => setSheets([])}>
+      <div className="activity-detail-section-heading">
+        <h2 id={previewTitle}>Xem trước {name}</h2>
+        <DialogCloseButton onClose={() => previewDialog.current?.close()} />
+      </div>
+      {sheets.map((sheet) => <section key={sheet.name} className="activity-spreadsheet-sheet">
+        <h3>{sheet.name}</h3>
+        {sheet.rows.length ? <div className="workspace-table" role="region" aria-label={sheet.name} tabIndex={0}>
+          <table><tbody>{sheet.rows.map((row, index) => <tr key={index}>
+            {row.map((cell, column) => <td key={column}>{cell}</td>)}
+          </tr>)}</tbody></table>
+        </div> : <p>Trang tính trống.</p>}
+        {sheet.truncated && <p className="field-hint">Bản xem trước hiển thị tối đa 10 trang tính, 100 dòng và 20 cột mỗi trang.</p>}
+      </section>)}
+    </dialog>
+  </>;
+}
+
+export function ActivityDocumentField({ label, documentLabel, savedName, savedUrl, selected, removed, onSelect, onRemove, onReadPlan, readingPlan,
+  evidence = false, external = false, disabled = false }: {
+  label: string; documentLabel: string; savedName?: string | null; savedUrl?: string | null;
+  selected: ActivityDocument | null; removed: boolean;
+  onReadPlan?: (file: File) => void | Promise<void>; readingPlan?: boolean;
+  onSelect: (document: ActivityDocument | null) => void; onRemove: () => void;
+  evidence?: boolean; external?: boolean; disabled?: boolean;
+}) {
+  const input = useRef<HTMLInputElement>(null);
+  const toast = useToast();
+  const [fetchingPlan, setFetchingPlan] = useState(false);
   const name = selected?.file.name ?? (removed ? '' : savedName ?? '');
   const pdf = /\.pdf$/i.test(name);
   const image = (external || evidence) && /\.(jpe?g|png|webp)$/i.test(name);
@@ -51,23 +101,15 @@ export function ActivityDocumentField({ label, documentLabel, savedName, savedUr
   const maxMiB = external ? 10 : evidence ? taskEvidenceMaxMiB : 5;
   const preview = selected?.url ?? (!removed && savedUrl ? savedUrl + (pdf ? '?preview=1' : '') : null);
 
-  async function openSpreadsheet() {
-    if (!preview || loadingPreview) return;
-    setLoadingPreview(true);
+  async function handleReadPlan() {
+    if (!onReadPlan || !preview || !/\.xlsx$/i.test(name) || fetchingPlan || readingPlan) return;
+    setFetchingPlan(true);
     try {
-      let file = selected?.file;
-      if (!file) {
-        const response = await fetch(preview, { cache: 'no-store' });
-        if (!response.ok) throw new Error('Không thể tải tệp để xem trước.');
-        file = new File([await response.blob()], name);
-      }
-      const result = await requestActivitySpreadsheet<{ sheets: PreviewSheet[] }>(file, true, evidence);
-      setSheets(result.sheets);
-      setPreviewName(name);
-      previewDialog.current?.showModal();
+      const file = await resolveDocumentFile(name, preview, 'Không thể tải tệp kế hoạch.', selected);
+      await onReadPlan(file);
     } catch (error) {
-      toast('error', error instanceof Error ? error.message : 'Không thể mở bản xem trước.', input.current?.closest('dialog'));
-    } finally { setLoadingPreview(false); }
+      toast('error', error instanceof Error ? error.message : 'Không thể đọc tệp kế hoạch.', input.current?.closest('dialog'));
+    } finally { setFetchingPlan(false); }
   }
 
   return <div className="field">
@@ -94,30 +136,14 @@ export function ActivityDocumentField({ label, documentLabel, savedName, savedUr
           target="_blank" rel="noopener noreferrer"><Icon name="eye" /></a>
           : preview && officeDownload ? <a className="button button-outline" href={preview} download={name}
             aria-label={`Tải xuống tệp ${documentLabel}`} title="Tải xuống để mở tệp"><Icon name="download" /></a>
-          : <button type="button" className="button button-outline" aria-label={`Xem tệp ${documentLabel}`} title="Xem"
-            disabled={!preview || loadingPreview} aria-busy={loadingPreview} onClick={() => void openSpreadsheet()}><Icon name="eye" /></button>}
+          : <SpreadsheetPreview key={preview} label={`Xem tệp ${documentLabel}`} name={name} preview={preview} selected={selected} evidence={evidence} />}
         <button type="button" className="button button-outline activity-danger" aria-label={`Gỡ tệp ${documentLabel}`} title="Gỡ" disabled={disabled || !name || (external && !selected)}
           onClick={() => { if (selected) onSelect(null); else onRemove(); }}><Icon name="close" /></button>
         {onReadPlan && <button type="button" className="button button-outline" aria-label="Đọc tệp kế hoạch"
-          title="Đọc tệp kế hoạch Excel theo mẫu" disabled={!selected || !/\.xlsx$/i.test(name) || readingPlan}
-          aria-busy={readingPlan} onClick={() => { if (selected) onReadPlan(selected.file); }}><Icon name="check" /></button>}
+          title="Đọc tệp kế hoạch Excel theo mẫu" disabled={disabled || !preview || !/\.xlsx$/i.test(name) || fetchingPlan || readingPlan}
+          aria-busy={fetchingPlan || readingPlan} onClick={() => void handleReadPlan()}><Icon name="check" /></button>}
       </div>
     </div>
     <p className="field-hint">{hint} · Tối đa {maxMiB} MB</p>
-    <dialog ref={previewDialog} className="surface face-guide activity-spreadsheet-dialog" aria-labelledby={previewTitle}>
-      <div className="activity-detail-section-heading">
-        <h2 id={previewTitle}>Xem trước {previewName}</h2>
-        <DialogCloseButton onClose={() => previewDialog.current?.close()} />
-      </div>
-      {sheets.map((sheet) => <section key={sheet.name} className="activity-spreadsheet-sheet">
-        <h3>{sheet.name}</h3>
-        {sheet.rows.length ? <div className="workspace-table" role="region" aria-label={sheet.name} tabIndex={0}>
-          <table><tbody>{sheet.rows.map((row, index) => <tr key={index}>
-            {row.map((cell, column) => <td key={column}>{cell}</td>)}
-          </tr>)}</tbody></table>
-        </div> : <p>Trang tính trống.</p>}
-        {sheet.truncated && <p className="field-hint">Bản xem trước hiển thị tối đa 10 trang tính, 100 dòng và 20 cột mỗi trang.</p>}
-      </section>)}
-    </dialog>
   </div>;
 }

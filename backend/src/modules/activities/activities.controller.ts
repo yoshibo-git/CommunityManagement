@@ -82,6 +82,18 @@ class AssigneeQuery {
   @IsOptional() @IsIn(['staff', 'leader']) role?: 'staff' | 'leader';
 }
 class CancelActivityDto { @IsString() @Matches(/\S/) @MaxLength(1000) reason!: string; }
+export class TaskRequestDto {
+  @IsIn(['transfer', 'extension']) kind!: 'transfer' | 'extension';
+  @IsString() @Matches(/\S/) @MaxLength(1000) reason!: string;
+  @ValidateIf((body, value) => body.kind === 'extension' || value !== undefined)
+  @IsDateString({ strict: true }) @Matches(/T\d\d:\d\d:00(?:\.000)?Z$/) deadlineAt?: string;
+}
+export class TaskRequestDecisionDto {
+  @IsIn(['approved', 'rejected']) decision!: 'approved' | 'rejected';
+  @ValidateIf((_body, value) => value !== undefined) @IsInt() @Min(1) @Max(4294967295) replacementId?: number;
+  @ValidateIf((body, value) => body.decision === 'rejected' || value !== undefined)
+  @IsString() @Matches(/\S/) @MaxLength(1000) reason?: string;
+}
 class WithdrawReviewDto { @IsInt() @Min(1) @Max(4294967295) reviewId!: number; }
 class ReviewDecisionDto {
   @IsIn(['approved', 'rejected']) decision!: 'approved' | 'rejected';
@@ -187,6 +199,27 @@ export class ActivitiesController {
     this.auth.assertOrigin(request);
     return this.activities.finalize(request.principal, id);
   }
+  @Post(':id/tasks/:taskId/accept') @UseGuards(SessionGuard)
+  acceptTask(@Req() request: AuthRequest, @Param('id', ParseIntPipe) id: number,
+    @Param('taskId', ParseIntPipe) taskId: number) {
+    this.auth.assertOrigin(request);
+    return this.activities.acceptTask(request.principal, id, taskId);
+  }
+
+  @Post(':id/tasks/:taskId/requests') @UseGuards(SessionGuard)
+  requestChange(@Req() request: AuthRequest, @Param('id', ParseIntPipe) id: number,
+    @Param('taskId', ParseIntPipe) taskId: number, @Body() body: TaskRequestDto) {
+    this.auth.assertOrigin(request);
+    return this.activities.requestTaskChange(request.principal, id, taskId, body);
+  }
+
+  @Post(':id/tasks/:taskId/requests/:requestId/decision') @UseGuards(SessionGuard)
+  decideChange(@Req() request: AuthRequest, @Param('id', ParseIntPipe) id: number, @Param('taskId', ParseIntPipe) taskId: number,
+    @Param('requestId', ParseIntPipe) requestId: number, @Body() body: TaskRequestDecisionDto) {
+    this.auth.assertOrigin(request);
+    return this.activities.decideTaskChange(request.principal, id, taskId, requestId, body);
+  }
+
   @Get(':id/tasks/:taskId/evidence') @UseGuards(SessionGuard) @Header('Cache-Control', 'no-store') @Header('X-Content-Type-Options', 'nosniff')
   async taskEvidence(@Req() request: AuthRequest, @Param('id', ParseIntPipe) id: number, @Param('taskId', ParseIntPipe) taskId: number) {
     const { data, mime, name } = await this.activities.taskEvidence(request.principal, id, taskId);

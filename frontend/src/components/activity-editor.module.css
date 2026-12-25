@@ -26,6 +26,39 @@
   gap: 12px;
 }
 .heading { margin-bottom: 22px }
+.editor .sender {
+  container-type: inline-size;
+  padding: 0 var(--panel-gap) var(--panel-gap);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+}
+.sender dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin: 18px 0 0 }
+.sender dl > div:first-child { grid-column: 1 / -1 }
+.senderCard {
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--canvas);
+  border: 1px solid var(--line);
+}
+.sender dt, .sender dd span { color: var(--muted); font-size: .86rem; font-weight: 500 }
+.sender dd { margin: 5px 0 0; font-weight: 650; color: var(--ink); overflow-wrap: anywhere }
+.sender dd a { color: var(--accent); text-decoration: underline; text-underline-offset: 3px }
+.senderFooter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  margin-top: 20px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+@container (max-width:740px) {
+  .sender dl { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+  .sender dl > div:first-child { grid-column: 1 / -1 }
+}
+@container (max-width:480px) {
+  .sender dl { grid-template-columns: minmax(0, 1fr); gap: 10px }
+}
 .heading h1 { font-size: clamp(1.65rem, 3vw, 2.65rem); line-height: 1.25 }
 .status, .panelTitle > span { color: var(--muted); font-size: .88rem }
 .status[data-dirty=true] { color: var(--waiting-text) }

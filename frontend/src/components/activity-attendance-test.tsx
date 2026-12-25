@@ -161,7 +161,7 @@ function AttendanceVerification({ student, activityId, sessionId, registered, lo
     }
   }
 
-  async function confirmAttendance() {
+  async function confirmAttendance(dialog: HTMLDialogElement | null) {
     if (!enabled || !proof || confirming || !faceVerified || !gpsVerified) return;
     setConfirming(true);
     try {
@@ -175,7 +175,7 @@ function AttendanceVerification({ student, activityId, sessionId, registered, lo
         return;
       }
       onConfirmed();
-      toast('success', 'Đã lưu kết quả điểm danh.');
+      toast('success', 'Đã lưu kết quả điểm danh.', dialog?.isConnected && dialog.open ? dialog : null);
     } catch {
       renewVerification();
       setError('Không thể xác nhận kết quả. Vui lòng thực hiện lại hai bước xác thực.');
@@ -209,9 +209,9 @@ function AttendanceVerification({ student, activityId, sessionId, registered, lo
       </div>
       {error && <p role="alert">{error}</p>}
       <button className={styles.action} type="button" disabled={!enabled || busy}
-        onClick={() => {
+        onClick={(event) => {
           setError('');
-          if (complete) void confirmAttendance();
+          if (complete) void confirmAttendance(event.currentTarget.closest('dialog'));
           else if (useFace) void openCamera();
           else void verifyGps();
         }}>

@@ -1,3 +1,4 @@
+import { activeAssignment } from '../../common/task-deadline';
 import { studentActivityScope } from '../activities/activity-scope';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { beforeRegistrationDeadline, lateRegistrationTestingEnabled } from '../../common/registration-deadline';
@@ -84,7 +85,7 @@ export class RegistrationsService {
           chi_tiet_hoat_dong: { select: {
             thoi_gian_bat_dau: true,
             thoi_gian_ket_thuc: true,
-            phan_cong_nhiem_vu: { where: { id_nguoi_dung: principal.id }, select: { id_phan_cong: true }, take: 1 },
+            phan_cong_nhiem_vu: { where: { ...activeAssignment, id_nguoi_dung: principal.id }, select: { id_phan_cong: true }, take: 1 },
           } },
         },
       });
