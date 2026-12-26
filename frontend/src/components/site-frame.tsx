@@ -4,6 +4,7 @@ import { backendUrl, sessionHeaders } from '@/lib/backend';
 import type { WorkspaceData } from '@/lib/workspace';
 import type { Theme } from '@/lib/theme';
 import { WorkspaceFrame } from './workspace-frame';
+import { ActivityAssistant } from './activity-assistant';
 
 export async function SiteFrame({ children, theme }: { children: React.ReactNode; theme: Theme }) {
   const headers = await sessionHeaders();
@@ -18,5 +19,6 @@ export async function SiteFrame({ children, theme }: { children: React.ReactNode
     <WorkspaceFrame theme={theme} header={<SiteHeader initialTheme={theme} />}>
       {children}
     </WorkspaceFrame>
+    <ActivityAssistant />
   </AuthProvider>;
 }

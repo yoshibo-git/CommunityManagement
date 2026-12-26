@@ -194,7 +194,7 @@ export function FaceEnrollment(props: {
       if (!registered || acknowledged) close();
     }}>
     <div className="face-heading">
-      <span><Icon name={registered ? 'check' : 'shield'} />CM UTE</span>
+      <span><Icon name={registered ? 'check' : 'shield'} />ACM UTE</span>
       {(!registered || acknowledged) && <DialogCloseButton disabled={pending} onClose={close} />}
     </div>
     <h2 id="login-face-title">{registered ? 'Đăng ký khuôn mặt thành công!' : enrolling ? 'Đăng ký khuôn mặt' : 'Xác thực khuôn mặt'}</h2>
